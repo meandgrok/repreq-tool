@@ -1,0 +1,62 @@
+# Clean export .gitignore (meandgrok)
+# Local environment and config
+.env
+.env*
+*.local
+
+# ROM runtime data stores
+store/
+data/
+safe_box/
+*.db
+*.sqlite
+*.sqlite3
+*.sqlite*
+
+# Secrets and keys
+tokens.json
+credentials.json
+secrets.json
+*.pem
+*.key
+*.p12
+*.pfx
+
+# Language / build output
+__pycache__/
+*.py[cod]
+node_modules/
+.venv/
+venv/
+dist/
+build/
+.next/
+.cache/
+
+# Browser profiles
+User Data/
+browser_profile/
+browser-profile/
+profile/
+playwright/
+chromium/
+Cookies
+Cookies-journal
+
+# Backups, logs, temp
+backups/
+_backups/
+*.bak
+*.orig
+*~local*
+~local*
+logs/
+*.log
+tmp/
+temp/
+*.pid
+*.swp
+
+# OS junk
+Thumbs.db
+.DS_Store

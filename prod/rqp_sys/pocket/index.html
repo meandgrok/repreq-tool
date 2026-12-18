@@ -1,0 +1,77 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="REPREQ">
+<meta name="theme-color" content="#0e1016">
+<meta name="color-scheme" content="dark">
+<title>REPREQ</title>
+<link rel="manifest" href="/pocket/manifest.webmanifest" crossorigin="use-credentials">
+<link rel="icon" type="image/svg+xml" href="/pocket/favicon.svg">
+<link rel="icon" type="image/png" sizes="192x192" href="/pocket/icon-192.png?v=1">
+<link rel="apple-touch-icon" sizes="180x180" href="/pocket/apple-touch-icon.png?v=1">
+<link rel="stylesheet" href="/pocket/app.css?v=4">
+<script>
+/* The desk skin loader only answers on the computer itself. On a phone the baked DEX DARK fallback in app.css holds. */
+(function () {
+  var h = location.hostname;
+  if (h !== "127.0.0.1" && h !== "localhost") return;
+  var s = document.createElement("script");
+  s.src = "http://127.0.0.1:43170/skins/dsc-load.js";
+  s.setAttribute("data-rom", "bb.rqp");
+  s.onerror = function () { s.remove(); };
+  document.head.appendChild(s);
+})();
+</script>
+</head>
+<body>
+<svg xmlns="http://www.w3.org/2000/svg" class="pk-sprite" aria-hidden="true">
+  <symbol id="i-stamp" viewBox="0 0 24 24"><path d="M9 4h6l-1 6h-4z"/><path d="M5 14h14v3H5z"/><path d="M7 20h10"/></symbol>
+  <symbol id="i-unlock" viewBox="0 0 24 24"><rect x="5" y="11" width="14" height="9" rx="2"/><path d="M8 11V8a4 4 0 0 1 7.6-1.8"/></symbol>
+  <symbol id="i-lane" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><path d="M8.5 12h7M12.5 8.8 15.7 12l-3.2 3.2"/></symbol>
+  <symbol id="i-reply" viewBox="0 0 24 24"><path d="M20 12.5a7.5 7.5 0 0 1-11.2 6.5L4 20l1.2-4.3A7.5 7.5 0 1 1 20 12.5z"/></symbol>
+  <symbol id="i-send" viewBox="0 0 24 24"><path d="M4 12 20 4l-6 16-2.5-6.5z"/><path d="M11.5 13.5 20 4"/></symbol>
+  <symbol id="i-back" viewBox="0 0 24 24"><path d="M14.5 5.5 8 12l6.5 6.5"/></symbol>
+  <symbol id="i-chev" viewBox="0 0 24 24"><path d="m9 6 6 6-6 6"/></symbol>
+  <symbol id="i-down" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></symbol>
+  <symbol id="i-refresh" viewBox="0 0 24 24"><path d="M19.5 12a7.5 7.5 0 1 1-2.2-5.3"/><path d="M19.5 4.5v4h-4"/></symbol>
+  <symbol id="i-x" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></symbol>
+  <symbol id="i-check" viewBox="0 0 24 24"><path d="m5 12.5 4.5 4.5L19 7.5"/></symbol>
+  <symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
+  <symbol id="i-search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="6.5"/><path d="m16 16 4.5 4.5"/></symbol>
+  <symbol id="i-list" viewBox="0 0 24 24"><path d="M9 6.5h11M9 12h11M9 17.5h11"/><path d="M4.5 6.5h.01M4.5 12h.01M4.5 17.5h.01"/></symbol>
+  <symbol id="i-ticket" viewBox="0 0 24 24"><path d="M4 7.5A1.5 1.5 0 0 1 5.5 6h13A1.5 1.5 0 0 1 20 7.5V10a2 2 0 0 0 0 4v2.5a1.5 1.5 0 0 1-1.5 1.5h-13A1.5 1.5 0 0 1 4 16.5V14a2 2 0 0 0 0-4z"/><path d="M9 10h6M9 14h4"/></symbol>
+</svg>
+<div class="pk" id="app">
+  <header class="pk-top">
+    <a class="pk-wordmark" href="#/" aria-label="REPREQ home">
+      <svg class="pk-mark" aria-hidden="true"><use href="#i-ticket"/></svg>
+      <span class="pk-brand"><span class="pk-brand-kicker">Pocket</span> <span class="pk-brand-name">REPREQ</span></span>
+    </a>
+    <span class="pk-sp"></span>
+    <button type="button" class="pk-ic" id="b-new" aria-label="New ticket"><svg aria-hidden="true"><use href="#i-plus"/></svg></button>
+    <a class="pk-ic" id="b-all" href="#/all" aria-label="Everything open and search"><svg aria-hidden="true"><use href="#i-list"/></svg></a>
+    <button type="button" class="pk-ic" id="b-refresh" aria-label="Refresh"><svg aria-hidden="true"><use href="#i-refresh"/></svg></button>
+  </header>
+  <p class="pk-who" id="who" hidden></p>
+  <main class="pk-main" id="main" tabindex="-1" aria-live="polite"></main>
+  <div class="pk-sheet" id="sheet" role="dialog" aria-modal="true" aria-labelledby="sheet-h" hidden>
+    <div class="pk-sheet-in">
+      <div class="pk-sheet-top">
+        <h2 id="sheet-h" class="pk-sheet-h"></h2>
+        <span class="pk-sp"></span>
+        <button type="button" class="pk-ic" id="sheet-close" aria-label="Close"><svg aria-hidden="true"><use href="#i-x"/></svg></button>
+      </div>
+      <div class="pk-sheet-body" id="sheet-body"></div>
+    </div>
+  </div>
+  <div class="pk-toast" id="toast" role="status" aria-live="polite" hidden><span id="toast-msg"></span><button type="button" class="pk-toast-btn" id="toast-btn" hidden></button></div>
+</div>
+<script src="/pocket/md.js?v=1"></script>
+<script src="/pocket/app.js?v=4"></script>
+</body>
+</html>

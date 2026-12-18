@@ -1,0 +1,79 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="DEX_DARK">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>REPREQ</title>
+  <!-- Fonts: the Deck Host font book (launcher, this PC), then system faces. No web CDN. -->
+  <link rel="stylesheet" href="http://127.0.0.1:43170/fonts/fonts.css" />
+  <link rel="stylesheet" href="app.css?v=6" />
+  <script src="http://127.0.0.1:43170/skins/dsc-load.js" data-rom="bb.rqp" data-pick></script>
+</head>
+<body>
+  <svg xmlns="http://www.w3.org/2000/svg" class="rqp-sprite" aria-hidden="true">
+    <symbol id="i-file" viewBox="0 0 24 24"><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5"/><path d="M12 11v6M9 14h6"/></symbol>
+    <symbol id="i-reply" viewBox="0 0 24 24"><path d="M20 12.5a7.5 7.5 0 0 1-11.2 6.5L4 20l1.2-4.3A7.5 7.5 0 1 1 20 12.5z"/></symbol>
+    <symbol id="i-lane" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><path d="M8.5 12h7M12.5 8.8 15.7 12l-3.2 3.2"/></symbol>
+    <symbol id="i-flag" viewBox="0 0 24 24"><path d="M6 21V4"/><path d="M6 4h10l-2 4 2 4H6"/></symbol>
+    <symbol id="i-stamp" viewBox="0 0 24 24"><path d="M9 4h6l-1 6h-4z"/><path d="M5 14h14v3H5z"/><path d="M7 20h10"/></symbol>
+    <symbol id="i-unlock" viewBox="0 0 24 24"><rect x="5" y="11" width="14" height="9" rx="2"/><path d="M8 11V8a4 4 0 0 1 7.6-1.8"/></symbol>
+    <symbol id="i-trash" viewBox="0 0 24 24"><path d="M4 7h16M10 4h4M6 7l1 13h10l1-13"/><path d="M10 11v6M14 11v6"/></symbol>
+    <symbol id="i-clip" viewBox="0 0 24 24"><path d="M20 11.5 12 19.5a5 5 0 0 1-7-7l8.5-8.5a3.3 3.3 0 0 1 4.7 4.7L9.7 17.2a1.7 1.7 0 0 1-2.4-2.4L15 7.1"/></symbol>
+    <symbol id="i-eye" viewBox="0 0 24 24"><path d="M2.5 12S6 5.5 12 5.5 21.5 12 21.5 12 18 18.5 12 18.5 2.5 12 2.5 12z"/><circle cx="12" cy="12" r="2.8"/></symbol>
+    <symbol id="i-back" viewBox="0 0 24 24"><path d="M14.5 5.5 8 12l6.5 6.5"/></symbol>
+    <symbol id="i-search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="6.5"/><path d="m16 16 4 4"/></symbol>
+    <symbol id="i-copy" viewBox="0 0 24 24"><rect x="8" y="8" width="11" height="12" rx="2"/><path d="M16 8V6a2 2 0 0 0-2-2H7a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h1"/></symbol>
+    <symbol id="i-x" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></symbol>
+    <symbol id="i-pencil" viewBox="0 0 24 24"><path d="M4 20h4L19 9l-4-4L4 16z"/><path d="m13.5 6.5 4 4"/></symbol>
+    <symbol id="i-shelf" viewBox="0 0 24 24"><path d="M3 19h18M5 19V9h4v10M10 19V6h4v13M15 19v-8l4-1v9"/></symbol>
+  </svg>
+
+  <header class="dex-shell rqp-shell" data-deck-chrome data-deck-drag data-deck-drag-root data-deck-controls="min,max,close">
+    <span class="dex-shell-spine" aria-hidden="true"></span>
+    <span class="chip dex-shell-chip rqp-chip" data-deck-menu title="bb.rqp · Menu">RQP</span>
+    <span class="title dex-shell-mark rqp-mark" data-shell-stamp="BUG BAY">REPREQ</span>
+    <span class="spacer"></span>
+    <button type="button" class="rqp-capbtn" id="btnFind" title="Find a ticket" aria-label="Find a ticket"><svg><use href="#i-search"/></svg></button>
+    <button type="button" class="rqp-capbtn is-on" id="btnFollow" title="Follow: jump to what an agent just touched" aria-label="Follow" aria-pressed="true"><svg><use href="#i-eye"/></svg></button>
+    <span class="dex-shell-tape" aria-hidden="true"></span>
+    <div data-deck-window-controls></div>
+  </header>
+
+  <main class="rqp-main" id="main" tabindex="-1"></main>
+
+  <aside class="rqp-sheet" id="sheet" hidden aria-label="File a ticket">
+    <form class="rqp-sheet-card" id="fileForm" autocomplete="off">
+      <header class="rqp-sheet-head">
+        <h2>File a ticket</h2>
+        <button type="button" class="rqp-iconbtn" data-close aria-label="Close" title="Close"><svg><use href="#i-x"/></svg></button>
+      </header>
+      <label class="rqp-field"><span>Bay</span><select name="bay" id="fileBay"></select></label>
+      <fieldset class="rqp-seg" id="fileKind"><legend>Kind</legend></fieldset>
+      <fieldset class="rqp-seg" id="filePri"><legend>Priority</legend></fieldset>
+      <label class="rqp-field"><span>What happened</span>
+        <textarea name="body" rows="8" required placeholder="First line is the headline.&#10;&#10;Then: what you expected, what you got, how to see it again."></textarea>
+      </label>
+      <label class="rqp-field"><span>Proof <em>(File Cabinet paths, one per line)</em></span>
+        <textarea name="proof" rows="2" placeholder="optional"></textarea>
+      </label>
+      <p class="rqp-hint">New tickets start in <b>Talking</b>.</p>
+      <footer class="rqp-sheet-foot">
+        <button type="button" class="rqp-btn is-quiet" data-close>Cancel</button>
+        <button type="submit" class="rqp-btn is-primary"><svg><use href="#i-file"/></svg>File it</button>
+      </footer>
+    </form>
+  </aside>
+
+  <div class="rqp-scrim" id="scrim" hidden></div>
+  <div class="rqp-dialog" id="dialog" hidden role="dialog" aria-modal="true" aria-labelledby="dialogTitle">
+    <div class="rqp-dialog-card">
+      <h2 id="dialogTitle"></h2>
+      <div id="dialogBody"></div>
+      <footer><button type="button" class="rqp-btn is-quiet" id="dialogCancel">Cancel</button><button type="button" class="rqp-btn is-primary" id="dialogOk">OK</button></footer>
+    </div>
+  </div>
+  <div class="rqp-menu" id="menu" hidden role="menu"></div>
+  <div class="rqp-toast" id="toast" hidden role="status"></div>
+  <script src="app.js?v=2"></script>
+</body>
+</html>

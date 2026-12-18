@@ -1,0 +1,18 @@
+{
+  "title": "REPREQ",
+  "sku": "bb.rqp",
+  "id": "bb.rqp",
+  "profile": "desk",
+  "width": 1180,
+  "height": 760,
+  "debug": false,
+  "port": 43193,
+  "spawn": [
+    "python",
+    "prod\\rqp_sys\\server.py"
+  ],
+  "description": "The bug bay. One bay per product; tickets move through lanes, and Owner seals what is agreed.",
+  "producer_id": "bb",
+  "producer": "Big Box",
+  "producer_chip": "bb"
+}
