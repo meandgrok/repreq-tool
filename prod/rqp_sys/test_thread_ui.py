@@ -10,6 +10,7 @@ import unittest
 import urllib.request
 
 from test_threads_v02 import AUBEL, HERE, OWNER, Base
+from rqpstore import Actor
 
 try:
     from playwright.sync_api import sync_playwright
@@ -180,6 +181,36 @@ class ThreadUI(Base):
             d.wait_for_function("([w, c]) => document.querySelector('.bb-board-head') && document.querySelector('.bb-board-head').textContent.trim() === w && document.querySelector('#winTitle').textContent.endsWith('DEMO·' + c)", arg=[want, code])
             p.wait_for_function("([w, c]) => document.querySelector('.pk-thread h2') && document.querySelector('.pk-thread h2').textContent.trim() === w && document.querySelector('.pk-tbar .pk-ref').textContent === 'DEMO·' + c", arg=[want, code])
             self.assertEqual(d.locator(".bb-board-head").inner_text().lower(), p.locator(".pk-thread h2").inner_text().lower())
+        self.assertEqual(self.errors, [])
+
+    def test_lane_notes_wrap_and_show_codes(self):
+        self.st.move_lane(Actor(name="a-very-long-agent-name-for-testing-wrap", owner=False), "DEMO", "A", "test")
+        for width in (1180, 900):
+            d = self.page()
+            d.set_viewport_size({"width": width, "height": 718})
+            d.goto(self.origin + "/#/bay/DEMO/A")
+            d.wait_for_selector(".bb-lane-note")
+            notes = d.locator(".bb-lane-note")
+            self.assertEqual(notes.count(), 2)
+            for i in range(notes.count()):
+                data = notes.nth(i).evaluate("""e => {
+                  const r=e.getBoundingClientRect(), icon=e.querySelector('svg').getBoundingClientRect(),
+                    text=e.children[1], t=text.getBoundingClientRect(),
+                    range=document.createRange(); range.selectNodeContents(text);
+                    const first=range.getClientRects()[0];
+                  return {left:r.left,right:r.right,iconRight:icon.right,iconTop:icon.top,iconBottom:icon.bottom,
+                    textLeft:t.left,textRight:t.right,firstTop:first.top,firstBottom:first.bottom,
+                    overflow:e.scrollWidth>e.clientWidth,code:e.querySelector('.bb-post-code').textContent,
+                    post:e.dataset.post};
+                }""")
+                self.assertEqual(data["code"], "/" + data["post"])
+                self.assertLessEqual(data["iconRight"], data["textLeft"])
+                self.assertLess(data["iconTop"], data["firstBottom"])
+                self.assertGreater(data["iconBottom"], data["firstTop"])
+                self.assertFalse(data["overflow"], data)
+        p = self.page(phone=True)
+        self.open_phone(p)
+        self.assertIn("/d", p.locator('.pk-lane-note[data-post="d"]').inner_text())
         self.assertEqual(self.errors, [])
 
 if __name__ == "__main__":

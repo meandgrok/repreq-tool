@@ -58,7 +58,7 @@ python rqp.py desk --json
 - **Stable IDs:**
   - Bay codes are 2–4 capital letters (`DEMO`).
   - Ticket codes run `A`…`Z`, `AA`, `AB`… and are never renumbered or reused, even after trash. Full ref: `DEMO·A` (CLI also accepts `DEMO-A`, `demo a`, `DEMO.A`).
-  - Reply codes start at `/b` (the ticket body is `/a`). Lane moves also take a post code.
+  - Reply codes start at `/b` (the ticket body is `/a`). Lane moves also take a post code, shown quietly on the lane note in both the window and the phone page. Thread headings in both places count the original request and written posts, not lane notes.
   - Thread entries are a `reply` (the default, including all 0.1.0 replies), `progress`, `question`, `shot`, or `lane`. A post with `to` answers that specific post.
   - A 0.1.0 store opens as it is. Reading it doesn't rewrite its tickets, and new posts append to the existing thread.
 - **Vocabulary:**

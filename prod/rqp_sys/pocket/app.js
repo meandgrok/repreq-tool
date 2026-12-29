@@ -394,7 +394,7 @@
         if (r.kind === "lane") {
           return '<div class="pk-lane-note" data-post="' + esc(r.code) + '">' + icon("lane") +
             '<div class="pk-lane-note-text"><b>' + esc(who(r.by)) + '</b> moved this from <b>' + laneName(r.lane_from) +
-            '</b> to <b>' + laneName(r.lane_to) + '</b><span>' + esc(ago(r.at)) + '</span></div></div>';
+            '</b> to <b>' + laneName(r.lane_to) + '</b><span>' + esc(ago(r.at)) + ' · /' + esc(r.code) + '</span></div></div>';
         }
         var quote = "";
         if (r.to) {

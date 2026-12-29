@@ -773,7 +773,7 @@
       if (m.kind === "lane") {
         return '<div class="bb-lane-note" id="post-' + esc(m.code) + '" data-post="' + esc(m.code) + '">' +
           icon("i-lane") + "<span><b>" + esc(who(m.by)) + '</b> moved this from <span class="bb-lane-chip is-' + esc(m.lane_from || "") + '">' + esc(LANE_NAME[m.lane_from] || m.lane_from || "?") + '</span> to <span class="bb-lane-chip is-' + esc(m.lane_to || "") + '">' + esc(LANE_NAME[m.lane_to] || m.lane_to || "?") + "</span></span>" +
-          "<time>" + esc(clockTime(m.at)) + "</time></div>";
+          '<span class="bb-lane-note-meta"><time>' + esc(clockTime(m.at)) + '</time><span class="bb-post-code">/' + esc(m.code) + "</span></span></div>";
       }
       const kind = m.kind || "reply";
       const tag = POST_WORD[kind] ? '<span class="bb-post-tag is-' + esc(kind) + '">' + esc(POST_WORD[kind]) + "</span>" : "";
