@@ -1334,6 +1334,7 @@ button { cursor: pointer; }
 
 @media (max-width: 720px) {
   .rw-body { flex-direction: column; }
+  .rw-rail.is-collapsed { position: relative; }
   .rw-rail,
   .rw-rail.is-collapsed {
     flex: 0 0 auto;
@@ -1372,11 +1373,13 @@ button { cursor: pointer; }
   }
   .rw-rail-cta { width: auto; padding-inline: 10px; }
   .rw-rail.is-collapsed .rw-rail-mini {
+    position: absolute;
+    top: 8px;
+    left: 44px;
+    right: 8px;
+    height: 28px;
     flex-direction: row;
-    margin-top: -40px;
-    min-height: 34px;
-    padding: 0 8px 0 44px;
-    margin-bottom: 6px;
+    padding: 0;
   }
   .rw-canvas { padding: 16px 16px 32px; overflow-x: hidden; overflow-wrap: anywhere; }
   .bb-head { margin-bottom: 14px; gap: 10px; align-items: flex-start; }
