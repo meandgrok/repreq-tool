@@ -1325,3 +1325,79 @@ button { cursor: pointer; }
   border: 1px solid var(--bb-field-edge);
   border-radius: 6px;
 }
+
+/* ---------- Search focus and narrow windows ---------- */
+.rw-rail-search:focus-within {
+  outline: 2px solid var(--bb-focus);
+  outline-offset: 0;
+}
+
+@media (max-width: 720px) {
+  .rw-body { flex-direction: column; }
+  .rw-rail,
+  .rw-rail.is-collapsed {
+    flex: 0 0 auto;
+    width: 100%;
+    max-height: 38%;
+    border-right: 0;
+    border-bottom: 1px solid var(--bb-edge);
+    overflow-x: hidden;
+    overflow-y: auto;
+  }
+  .rw-rail-top { flex: 0 0 auto; }
+  .rw-rail-content {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    flex: 0 0 auto;
+    align-items: start;
+  }
+  .rw-place-list {
+    grid-column: 1 / -1;
+    flex-direction: row;
+    flex-wrap: wrap;
+    gap: 4px;
+    padding-bottom: 4px;
+    border-bottom: 0;
+  }
+  .rw-place-row { width: auto; padding: 4px 8px; gap: 6px; }
+  .rw-rail-scroll { padding: 2px 8px 6px; max-height: 120px; }
+  .rw-rail-foot {
+    flex-direction: row;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: flex-end;
+    padding: 4px 8px 6px;
+    border-top: 0;
+    gap: 4px;
+  }
+  .rw-rail-cta { width: auto; padding-inline: 10px; }
+  .rw-rail.is-collapsed .rw-rail-mini {
+    flex-direction: row;
+    margin-top: -40px;
+    min-height: 34px;
+    padding: 0 8px 0 44px;
+    margin-bottom: 6px;
+  }
+  .rw-canvas { padding: 16px 16px 32px; overflow-x: hidden; overflow-wrap: anywhere; }
+  .bb-head { margin-bottom: 14px; gap: 10px; align-items: flex-start; }
+  .bb-head-title { min-width: 0; }
+  .bb-head-actions { flex-wrap: wrap; max-width: 100%; }
+  .bb-inline-form { padding: 14px; }
+  .bb-form-foot { flex-wrap: wrap; }
+  .bb-form-btns { flex-wrap: wrap; max-width: 100%; }
+  .bb-bay-layout { grid-template-columns: minmax(0, 1fr); gap: 16px; }
+  .bb-paper { padding: 16px 14px 20px; }
+  .bb-paper-acts { flex-wrap: wrap; gap: 2px; }
+  .bb-paper-meta { gap: 6px; }
+  .bb-tile, .bb-titem, .bb-ticket-col, .bb-tlist { min-width: 0; }
+  .bb-sealnote { flex-wrap: wrap; }
+  .rw-menu { max-width: calc(100vw - 16px); }
+  .rw-win-title { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+}
+
+@media (max-width: 460px) {
+  .rw-rail-content { display: flex; flex-direction: column; align-items: stretch; }
+  .rw-rail-scroll { padding-top: 2px; }
+  .rw-rail-foot { justify-content: space-between; }
+  .rw-canvas { padding: 14px 12px 28px; }
+}
