@@ -12,6 +12,12 @@ Working Pocket ROM — local bug and request bay. Exported as-is in its current 
 
 A Pocket ROM by Big Box, shared as part of [me & grok](https://github.com/meandgrok).
 
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/bugbay-dark.png">
+  <source media="(prefers-color-scheme: light)" srcset="docs/screenshots/bugbay-light.png">
+  <img alt="bugBAY desk showing tickets grouped into My turn, Agent&#x27;s turn, Talking, and Paused, with a product bay listed below." src="docs/screenshots/bugbay-light.png" width="100%">
+</picture>
+
 ## Drive it with Grok!
 
 bugBAY can be driven hands-free by an AI agent. Talk to your agent in chat
