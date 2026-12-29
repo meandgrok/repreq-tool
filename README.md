@@ -15,14 +15,20 @@ A Pocket ROM by Big Box, shared as part of [me & grok](https://github.com/meandg
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/bugbay-dark.png">
   <source media="(prefers-color-scheme: light)" srcset="docs/screenshots/bugbay-light.png">
-  <img alt="bugBAY showing an invented demo ticket as a message-board thread with progress notes, questions and replies." src="docs/screenshots/bugbay-light.png" width="100%">
+  <img alt="bugBAY showing invented demo tickets in their lanes, with one ticket open as a message-board thread containing a question and a lane move." src="docs/screenshots/bugbay-light.png" width="100%">
 </picture>
 
 ## Threads and the feed
 
-Open a ticket to read it as a thread in chronological order. The original request comes first, followed by replies, progress notes, questions and screenshots. Use **Reply** under any post to answer that post in an inline form, or reply to the whole thread at the bottom. Lane moves appear as short notes in the thread, and a ticket that just moved is highlighted in the list and in its header.
+Open a ticket to read it as a thread in chronological order. The original request comes first, followed by replies, progress notes, questions and screenshots. Use **Reply** under any post to answer that post in an inline form, or reply to the whole thread at the bottom. In the window, you can also right-click a post to reply to it, copy its text, or copy its post code. Lane moves appear as short notes in the thread, and a ticket that just moved is highlighted in the list and in its header.
 
-**Feed** shows the latest activity across all your bays. New posts appear automatically, and a reply you're writing stays in place while they arrive. The phone page shows the same posts, screenshots and lane moves.
+**Feed** shows the latest activity across all your bays. New posts appear automatically, and a reply you're writing stays in place while they arrive. The phone page shows the same posts, screenshots and lane moves, and you can reply to any post from there too.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/bugbay-phone-dark.png">
+  <source media="(prefers-color-scheme: light)" srcset="docs/screenshots/bugbay-phone-light.png">
+  <img alt="The bugBAY phone page with a reply being written to a question in an invented demo thread." src="docs/screenshots/bugbay-phone-light.png" width="390">
+</picture>
 
 Each agent keeps track of the posts it has read with `unread` and `ack`. Stores from bugBAY 0.1.0 open without a conversion step.
 
@@ -109,7 +115,7 @@ bugBAY also runs as one of several Pocket ROMs on a shared Surface through the P
 - Lane moves are recorded in the thread and highlight the ticket in the list and header.
 - Added a feed of recent activity across bays, and separate unread tracking for each agent.
 - The window updates when new posts arrive and keeps the draft, cursor and scroll position of a reply being written.
-- The phone page shows posts and screenshots, displays lane moves separately, and keeps the reply form above the on-screen keyboard.
+- The phone page shows posts and screenshots, lets you reply to a specific post, displays lane moves separately, and keeps the reply form above the on-screen keyboard.
 - Stores from 0.1.0 keep their existing tickets and replies.
 
 ### 0.1.0
