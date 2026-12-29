@@ -277,3 +277,26 @@ body.pk-typing .pk-toast { bottom: calc(12px + var(--pk-keyboard, 0px)); }
   body.pk-typing #reply-text { min-height: 60px; height: 64px; }
   body.pk-typing .pk-reply label { font-size: 12px; }
 }
+
+/* Replies to one particular post open directly below that post. */
+.pk-first-reply { margin: 12px 0 18px; }
+.pk-post-actions { margin-top: 10px; }
+.pk-post-reply {
+  display: inline-flex; align-items: center; gap: 6px; min-height: 44px; padding: 6px 14px;
+  border: 1px solid var(--pk-edge); border-radius: 999px; background: transparent;
+  color: var(--pk-soft); font-size: 14px; font-weight: 600;
+}
+.pk-post-reply[aria-expanded="true"], .pk-post-reply:active { background: var(--pk-card-hi); color: var(--pk-ink); }
+.pk-post-reply svg { width: 17px; height: 17px; fill: none; stroke: currentColor; stroke-width: 1.8; }
+.pk-inline-reply { margin: 8px 0 0; padding: 12px; gap: 8px; border: 1px solid var(--pk-edge);
+  border-radius: var(--pk-radius-sm); background: var(--pk-panel); }
+.pk-inline-reply label { text-transform: none; letter-spacing: 0; font-size: 14px; line-height: 1.35;
+  color: var(--pk-soft); overflow-wrap: anywhere; }
+.pk-inline-reply .pk-text { min-height: 76px; height: 88px; padding: 10px 12px; }
+.pk-inline-excerpt { color: var(--pk-mute); font-size: 14px; line-height: 1.35;
+  overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.pk-inline-buttons { display: flex; justify-content: flex-end; gap: 8px; }
+.pk-inline-reply .pk-inline-buttons .pk-btn { min-height: 44px; min-width: 0; padding: 0 16px; font-size: 15px; }
+.pk-inline-reply .pk-send { background: var(--pk-go); color: var(--pk-go-ink); }
+body.pk-typing .pk-inline-reply { padding: 10px; gap: 6px; }
+body.pk-typing #pk-inline-text { min-height: 64px; height: 76px; }

@@ -1,0 +1,170 @@
+"""Browser checks for replies to individual posts and matching thread labels."""
+from __future__ import annotations
+
+import os
+import socket
+import subprocess
+import sys
+import time
+import unittest
+import urllib.request
+
+from test_threads_v02 import AUBEL, HERE, OWNER, Base
+
+try:
+    from playwright.sync_api import sync_playwright
+    HAVE_PW = True
+except ImportError:
+    HAVE_PW = False
+
+
+@unittest.skipUnless(HAVE_PW, "Playwright is not installed")
+class ThreadUI(Base):
+    def setUp(self):
+        super().setUp()
+        lane_ticket = self.st.file_ticket(OWNER, "DEMO", "Only lane moves here", "IDA")
+        self.lane_code = lane_ticket["code"]
+        self.st.move_lane(OWNER, "DEMO", self.lane_code, "run")
+        self.st.move_lane(OWNER, "DEMO", self.lane_code, "test")
+        self.st.reply(AUBEL, "DEMO", "A", "Which side should Export use?", kind="question")
+        self.st.move_lane(OWNER, "DEMO", "A", "run")
+        with socket.socket() as s:
+            s.bind(("127.0.0.1", 0))
+            port = s.getsockname()[1]
+        self.origin = f"http://127.0.0.1:{port}"
+        env = dict(os.environ, REPREQ_STORE=str(self.store), REPREQ_PORT=str(port), REPREQ_HOST="127.0.0.1")
+        self.proc = subprocess.Popen([sys.executable, str(HERE / "server.py")], env=env,
+                                     stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        self.addCleanup(self.stop)
+        for _ in range(100):
+            try:
+                urllib.request.urlopen(self.origin + "/api/health", timeout=1).close()
+                break
+            except OSError:
+                time.sleep(.05)
+        self.pw = sync_playwright().start()
+        self.addCleanup(self.pw.stop)
+        self.browser = self.pw.chromium.launch()
+        self.addCleanup(self.browser.close)
+        self.errors = []
+
+    def stop(self):
+        self.proc.terminate()
+        try:
+            self.proc.wait(timeout=10)
+        except subprocess.TimeoutExpired:
+            self.proc.kill()
+            self.proc.wait()
+
+    def page(self, phone=False):
+        ctx = self.browser.new_context(viewport={"width": 390, "height": 844} if phone else {"width": 1180, "height": 718},
+                                       is_mobile=phone, has_touch=phone,
+                                       permissions=["clipboard-read", "clipboard-write"])
+        self.addCleanup(ctx.close)
+        page = ctx.new_page()
+        page.on("pageerror", lambda e: self.errors.append(str(e)))
+        page.route("http://127.0.0.1:43170/**", lambda route: route.fulfill(status=200, body="", content_type="text/css"))
+        return page
+
+    def open_phone(self, page, code="A"):
+        page.goto(self.origin + f"/pocket/#/t/DEMO/{code}")
+        page.wait_for_selector(".pk-h1")
+
+    def assert_visible_form(self, page, height, top=0):
+        rect = page.locator("form.pk-inline-reply").evaluate("""e => {
+          const f=e.getBoundingClientRect(), t=e.querySelector('textarea').getBoundingClientRect(),
+                s=e.querySelector('[type=submit]').getBoundingClientRect();
+          return {top:f.top,bottom:f.bottom,tTop:t.top,tBottom:t.bottom,sTop:s.top,sBottom:s.bottom,
+                  left:f.left,right:f.right};
+        }""")
+        self.assertGreaterEqual(rect["top"], top - 1, rect)
+        self.assertLessEqual(rect["bottom"], top + height + 1, rect)
+        self.assertGreaterEqual(rect["left"], 0)
+        self.assertLessEqual(rect["right"], 390)
+
+    def test_phone_replies_to_specific_posts(self):
+        p = self.page(phone=True)
+        self.open_phone(p)
+        b = p.locator('.pk-slip[data-post="b"] [data-reply-to="b"]')
+        b.click()
+        self.assertEqual(p.locator('form.pk-inline-reply').get_attribute("data-inline-to"), "b")
+        self.assertIn("In reply to /b", p.locator("form.pk-inline-reply label").inner_text())
+        p.locator("#pk-inline-text").fill("Keep this draft")
+        p.locator('[data-reply-to="a"]').click()
+        self.assertEqual(p.locator("#pk-inline-text").input_value(), "")
+        p.locator("#pk-inline-text").fill("Answer to the first post")
+        p.locator('[data-reply-to="b"]').click()
+        self.assertEqual(p.locator("#pk-inline-text").input_value(), "Keep this draft")
+        p.locator('[data-reply-to="b"]').click()
+        self.assertEqual(p.locator("form.pk-inline-reply").count(), 0)
+        p.locator('[data-reply-to="b"]').click()
+        self.assertEqual(p.locator("#pk-inline-text").input_value(), "Keep this draft")
+
+        # A failed save keeps the draft; refresh also keeps it.
+        p.route("**/api/tickets/DEMO/A/reply", lambda route: route.fulfill(
+            status=400, content_type="application/json", body='{"ok":false,"error":"Try again"}'), times=1)
+        before = len(self.ticket()["thread"])
+        p.locator("form.pk-inline-reply [type=submit]").click()
+        p.wait_for_function("document.querySelector('#toast-msg').textContent === 'Try again'")
+        self.assertEqual(len(self.ticket()["thread"]), before)
+        p.locator("#b-refresh").click()
+        p.wait_for_function("document.querySelector('#toast-msg').textContent === 'Up to date'")
+        self.assertEqual(p.locator("#pk-inline-text").input_value(), "Keep this draft")
+
+        p.locator("#reply-text").fill("A separate general draft")
+        p.locator("form.pk-inline-reply [type=submit]").click()
+        p.wait_for_selector(".pk-quote")
+        last = self.ticket()["thread"][-1]
+        self.assertEqual((last["text"], last["to"]), ("Keep this draft", "b"))
+        self.assertIn("In reply to /b", p.locator(".pk-quote").last.inner_text())
+        self.assertEqual(p.locator("#reply-text").input_value(), "A separate general draft")
+
+        p.locator('[data-reply-to="a"]').click()
+        self.assertEqual(p.locator("#pk-inline-text").input_value(), "Answer to the first post")
+        p.locator("form.pk-inline-reply [type=submit]").click()
+        p.wait_for_function("document.querySelectorAll('.pk-quote').length === 2")
+        self.assertEqual(self.ticket()["thread"][-1]["to"], "a")
+
+        p.locator('[data-reply-to="c"]').click()
+        p.locator("#pk-inline-text").fill("Discard me")
+        p.locator("[data-reply-cancel]").click()
+        p.locator('[data-reply-to="c"]').click()
+        self.assertEqual(p.locator("#pk-inline-text").input_value(), "")
+        p.locator("[data-reply-cancel]").click()
+
+        p.locator("#reply [type=submit]").click()
+        p.wait_for_function("document.querySelector('#toast-msg').textContent === 'Reply sent'")
+        last = self.ticket()["thread"][-1]
+        self.assertEqual(last["text"], "A separate general draft")
+        self.assertFalse(last.get("to"))
+        p.wait_for_function("document.querySelector('#reply-text').value === ''")
+
+        self.st.seal(OWNER, "DEMO", "A")
+        p.reload()
+        p.wait_for_selector(".pk-h1")
+        self.assertEqual(p.locator("[data-reply-to]").count(), 0)
+        self.assertEqual(self.errors, [])
+
+    def test_phone_inline_reply_above_keyboard(self):
+        p = self.page(phone=True)
+        self.open_phone(p)
+        p.locator('[data-reply-to="c"]').click()
+        p.locator('#pk-inline-text').fill(chr(10).join(['One line', 'Two lines', 'Three lines']))
+        for height in (506, 422):
+            p.set_viewport_size({"width": 390, "height": height})
+            p.wait_for_timeout(250)
+            self.assert_visible_form(p, height)
+        p.set_viewport_size({"width": 390, "height": 844})
+        for height in (506, 422):
+            p.evaluate("""h => {
+              Object.defineProperty(window.visualViewport, 'height', {configurable:true, get:()=>h});
+              window.visualViewport.dispatchEvent(new Event('resize'));
+            }""", height)
+            p.locator("#pk-inline-text").focus()
+            p.wait_for_timeout(250)
+            self.assert_visible_form(p, height)
+        self.assertEqual(self.errors, [])
+
+
+if __name__ == "__main__":
+    unittest.main()

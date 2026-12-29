@@ -323,6 +323,16 @@
     });
   }
 
+  /* ---------- phone reply drafts ---------- */
+  var phoneDrafts = {};
+  var phoneOpen = {};
+  function draftKey(ref, to) { return ref + "/" + to; }
+  function capturePhoneDrafts() {
+    Array.prototype.forEach.call(main.querySelectorAll("textarea[data-draft-ref]"), function (ta) {
+      phoneDrafts[draftKey(ta.getAttribute("data-draft-ref"), ta.getAttribute("data-draft-to"))] = ta.value;
+    });
+  }
+
   /* ---------- one ticket ---------- */
   function renderTicket(bay, code) {
     return api("/api/tickets/" + encodeURIComponent(bay) + "/" + encodeURIComponent(code)).then(function (d) {
@@ -354,6 +364,30 @@
         }).join("") + "</div>";
       };
       var laneName = function (l) { return esc(LANE_NAME[l] || l || "?"); };
+      capturePhoneDrafts();
+      var activeDraft = document.activeElement && document.activeElement.getAttribute && document.activeElement.getAttribute("data-draft-ref") === t.ref
+        ? document.activeElement : null;
+      var restoreFocus = activeDraft ? { to: activeDraft.getAttribute("data-draft-to"), start: activeDraft.selectionStart, end: activeDraft.selectionEnd } : null;
+      var postReply = function (post, by, text) {
+        var saved = phoneDrafts[draftKey(t.ref, post)] || "";
+        if (t.sealed) {
+          return saved ? '<div class="pk-inline-reply"><p>This ticket is sealed. Your unsent reply is kept here:</p>' +
+            '<textarea class="pk-text" readonly aria-label="Unsent reply" data-draft-ref="' + esc(t.ref) + '" data-draft-to="' + esc(post) + '">' + esc(saved) + '</textarea></div>' : "";
+        }
+        var open = phoneOpen[t.ref] === post;
+        var out = '<div class="pk-post-actions"><button type="button" class="pk-post-reply" data-reply-to="' + esc(post) +
+          '" aria-expanded="' + open + '">' + icon("reply") + (open ? "Close" : saved ? "Reply · draft" : "Reply") + "</button></div>";
+        if (open) {
+          out += '<form class="pk-reply pk-inline-reply" data-inline-to="' + esc(post) + '" autocomplete="off">' +
+            '<label for="pk-inline-text">In reply to /' + esc(post) + (by ? " · " + esc(who(by)) : "") + "</label>" +
+            (text ? '<div class="pk-inline-excerpt">' + esc(String(text).split("\n")[0].slice(0, 110)) + "</div>" : "") +
+            '<textarea id="pk-inline-text" class="pk-text" rows="2" maxlength="4000" placeholder="Write a reply…" enterkeyhint="enter" autocapitalize="sentences" data-draft-ref="' +
+            esc(t.ref) + '" data-draft-to="' + esc(post) + '">' + esc(saved) + "</textarea>" +
+            '<div class="pk-inline-buttons"><button type="button" class="pk-btn" data-reply-cancel>Cancel</button>' +
+            '<button type="submit" class="pk-btn pk-send">' + icon("send") + "Send</button></div></form>";
+        }
+        return out;
+      };
       var tags = { progress: "Progress", question: "Question", shot: "Screenshot" };
       var postCount = (t.thread || []).filter(function (r) { return r.kind !== "lane"; }).length;
       var slips = (t.thread || []).map(function (r) {
@@ -375,7 +409,7 @@
           '" data-post="' + esc(r.code) + '"><div class="pk-slip-who"><b>' + esc(who(r.by)) + "</b>" +
           (Object.prototype.hasOwnProperty.call(tags, r.kind) ? '<span class="pk-post-tag">' + tags[r.kind] + "</span>" : "") +
           "<span>" + esc(ago(r.at)) + '</span><span class="pk-ref">/' + esc(r.code) + "</span></div>" + quote +
-          (r.text ? '<div class="pk-md">' + md.render(r.text) + "</div>" : "") + shots(r.shots) + "</article>";
+          (r.text ? '<div class="pk-md">' + md.render(r.text) + "</div>" : "") + shots(r.shots) + postReply(r.code, r.by, r.text || (r.shots && r.shots.length ? "Screenshot" : "")) + "</article>";
       }).join("");
       main.innerHTML =
         '<div class="pk-tbar"><a class="pk-ic" href="#/" aria-label="Back">' + icon("back") + '</a><span class="pk-ref">' + esc(t.ref) + "</span></div>" +
@@ -384,12 +418,74 @@
         '<p class="pk-by">Filed by ' + esc(who(t.added_by)) + " · " + esc(ago(t.created)) + (d.bay && d.bay.name ? " · " + esc(d.bay.name) : "") + "</p>" +
         (rest ? '<div class="pk-md" data-post="a">' + md.render(rest) + "</div>" : "") +
         shots(t.first_shots) +
+        '<div class="pk-first-reply">' + postReply("a", t.added_by, head) + "</div>" +
         done +
         (slips ? '<section class="pk-thread"><h2 class="pk-sec-h">Thread <span class="n">' + postCount + '</span></h2><div class="pk-slips">' + slips + "</div></section>" : "") +
         (t.sealed ? "" : '<form class="pk-reply" id="reply" autocomplete="off"><label for="reply-text">Reply</label>' +
-          '<textarea id="reply-text" class="pk-text" rows="3" placeholder="Reply as Owner" enterkeyhint="enter" autocapitalize="sentences"></textarea>' +
+          '<textarea id="reply-text" class="pk-text" rows="3" data-draft-to="" data-draft-ref="' + esc(t.ref) + '" placeholder="Reply as Owner" enterkeyhint="enter" autocapitalize="sentences"></textarea>' +
           '<button type="submit" class="pk-btn">' + icon("send") + "Send</button></form>");
+      Array.prototype.forEach.call(main.querySelectorAll("textarea[data-draft-ref]"), function (ta) {
+        var key = draftKey(ta.getAttribute("data-draft-ref"), ta.getAttribute("data-draft-to"));
+        if (Object.prototype.hasOwnProperty.call(phoneDrafts, key)) ta.value = phoneDrafts[key];
+        ta.addEventListener("input", function () { phoneDrafts[key] = ta.value; });
+      });
+      var findPost = function (post) {
+        if (post === "a") return main.querySelector(".pk-first-reply");
+        return Array.prototype.filter.call(main.querySelectorAll(".pk-slip[data-post]"), function (el) {
+          return el.getAttribute("data-post") === post;
+        })[0];
+      };
+      var closeInline = function (post, discard) {
+        capturePhoneDrafts();
+        var holder = findPost(post);
+        var old = holder && holder.querySelector(".pk-inline-reply");
+        if (old) old.remove();
+        if (discard) delete phoneDrafts[draftKey(t.ref, post)];
+        delete phoneOpen[t.ref];
+        if (holder) {
+          var button = holder.querySelector("[data-reply-to]");
+          if (button) {
+            button.setAttribute("aria-expanded", "false");
+            button.innerHTML = icon("reply") + (phoneDrafts[draftKey(t.ref, post)] ? "Reply · draft" : "Reply");
+            button.focus({ preventScroll: true });
+          }
+        }
+        queueKeyboardFit();
+      };
       main.onclick = function (ev) {
+        var replyButton = ev.target.closest("[data-reply-to]");
+        if (replyButton) {
+          var post = replyButton.getAttribute("data-reply-to");
+          if (phoneOpen[t.ref] === post) { closeInline(post, false); return; }
+          capturePhoneDrafts();
+          if (phoneOpen[t.ref]) {
+            var previous = main.querySelector(".pk-inline-reply");
+            var previousButton = main.querySelector('[data-reply-to][aria-expanded="true"]');
+            if (previous) previous.remove();
+            if (previousButton) {
+              var prevPost = previousButton.getAttribute("data-reply-to");
+              previousButton.setAttribute("aria-expanded", "false");
+              previousButton.innerHTML = icon("reply") + (phoneDrafts[draftKey(t.ref, prevPost)] ? "Reply · draft" : "Reply");
+            }
+          }
+          phoneOpen[t.ref] = post;
+          var entry = post === "a" ? null : (t.thread || []).filter(function (m) { return m.code === post; })[0];
+          var holder = findPost(post);
+          var generated = document.createElement("div");
+          generated.innerHTML = postReply(post, post === "a" ? t.added_by : entry.by,
+            post === "a" ? head : (entry.text || (entry.shots && entry.shots.length ? "Screenshot" : "")));
+          replyButton.parentNode.replaceWith(generated.querySelector(".pk-post-actions"));
+          holder.appendChild(generated.querySelector("form"));
+          bindInline();
+          var field = $("#pk-inline-text");
+          if (field) { field.focus({ preventScroll: true }); fitKeyboard(); queueKeyboardFit(); }
+          return;
+        }
+        var cancel = ev.target.closest("[data-reply-cancel]");
+        if (cancel) {
+          if (!state.busy) closeInline(cancel.closest("form").getAttribute("data-inline-to"), true);
+          return;
+        }
         var jump = ev.target.closest("[data-jump]");
         if (jump) {
           var code = jump.getAttribute("data-jump");
@@ -405,12 +501,67 @@
         else if (a === "reopen") reopenIt(t);
         else if (a === "lane") laneSheet(t);
       };
+      function bindInline() {
+        var inlineForm = main.querySelector("form.pk-inline-reply");
+        if (!inlineForm) return;
+        var ta = inlineForm.querySelector("textarea");
+        ta.oninput = function () { phoneDrafts[draftKey(t.ref, inlineForm.getAttribute("data-inline-to"))] = ta.value; };
+        inlineForm.onsubmit = function (ev) {
+          ev.preventDefault();
+          var to = inlineForm.getAttribute("data-inline-to");
+          var text = ta.value.trim();
+          if (!text) { ta.focus(); return; }
+          if (state.busy) return;
+          state.busy = true;
+          api("/api/tickets/" + encodeURIComponent(t.bay) + "/" + encodeURIComponent(t.code) + "/reply",
+              { text: text, to: to }).then(function () {
+            state.busy = false;
+            capturePhoneDrafts();
+            delete phoneDrafts[draftKey(t.ref, to)];
+            delete phoneOpen[t.ref];
+            ta.value = "";
+            inlineForm.remove();
+            toast("Replied to /" + to);
+            return render().then(function () {
+              var current = route();
+              if (current && current.bay === t.bay && current.code === t.code) {
+                var posts = main.querySelectorAll(".pk-slip");
+                if (posts.length) posts[posts.length - 1].scrollIntoView({ block: "nearest" });
+              }
+            });
+          }, function (e) {
+            state.busy = false;
+            capturePhoneDrafts();
+            if (e.status === 409) { fail(e); return; }
+            toast(e.message || "This wasn't saved. Your text is still here.");
+          });
+        };
+      }
+      bindInline();
+      if (restoreFocus) {
+        var restore = Array.prototype.filter.call(main.querySelectorAll("textarea[data-draft-ref]"), function (ta) {
+          return ta.getAttribute("data-draft-to") === restoreFocus.to;
+        })[0];
+        if (restore) {
+          restore.focus({ preventScroll: true });
+          restore.setSelectionRange(restoreFocus.start, restoreFocus.end);
+        }
+      }
       var form = $("#reply");
       if (form) form.onsubmit = function (ev) {
         ev.preventDefault();
-        var text = $("#reply-text").value.trim();
-        if (!text) { $("#reply-text").focus(); return; }
-        act(t, "reply", { text: text }, "Reply sent");
+        var ta = $("#reply-text");
+        var text = ta.value.trim();
+        if (!text) { ta.focus(); return; }
+        if (state.busy) return;
+        state.busy = true;
+        api("/api/tickets/" + t.bay + "/" + t.code + "/reply", { expect: t.etag, text: text }).then(function () {
+          state.busy = false;
+          ta.value = "";
+          delete phoneDrafts[draftKey(t.ref, "")];
+          toast("Reply sent");
+          return render();
+        }, function (e) { state.busy = false; capturePhoneDrafts(); fail(e); });
       };
     });
   }
@@ -448,8 +599,9 @@
   /* ---------- room for the phone's on-screen keyboard ---------- */
   var keyboardTimer = null;
   function fitKeyboard() {
-    var form = $("#reply");
-    var field = $("#reply-text");
+    var active = document.activeElement;
+    var field = active && active.matches && active.matches("textarea[data-draft-ref]") ? active : $("#reply-text");
+    var form = field ? field.closest("form") : null;
     var editing = !!field && document.activeElement === field;
     var vv = window.visualViewport;
     document.body.classList.toggle("pk-typing", editing);
@@ -478,10 +630,10 @@
     keyboardTimer = setTimeout(fitKeyboard, 120);
   }
   document.addEventListener("focusin", function (ev) {
-    if (ev.target.id === "reply-text") { fitKeyboard(); queueKeyboardFit(); }
+    if ((ev.target.matches && ev.target.matches("textarea[data-draft-ref]"))) { fitKeyboard(); queueKeyboardFit(); }
   });
   document.addEventListener("focusout", function (ev) {
-    if (ev.target.id === "reply-text") queueKeyboardFit();
+    if ((ev.target.matches && ev.target.matches("textarea[data-draft-ref]"))) queueKeyboardFit();
   });
   if (window.visualViewport) {
     window.visualViewport.addEventListener("resize", queueKeyboardFit);
@@ -509,10 +661,19 @@
   /* quiet refresh: only when the page is visible, nothing is open, and no reply is being typed */
   setInterval(function () {
     if (document.hidden || state.busy || !$("#sheet").hidden) return;
-    var typing = $("#reply-text") || $("#find-q");
-    if (typing && (typing.value || document.activeElement === typing)) return;
+    var drafting = function () {
+      if (phoneDrafts && main.querySelector(".pk-inline-reply")) {
+        var current = route();
+        if (current) return true;
+      }
+      return Array.prototype.some.call(main.querySelectorAll("#reply-text, #find-q, textarea[data-draft-ref]"), function (el) {
+        return !!el.value || document.activeElement === el;
+      });
+    };
+    if (drafting()) return;
     api("/api/changes?since=" + state.rev).then(function (c) {
-      if (c.changed) render();
+      if (c.changed && !drafting()) render();
+      else if (c.changed) return;
       state.rev = c.rev;
     }, function () { /* offline for a moment */ });
   }, 8000);
