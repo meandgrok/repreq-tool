@@ -2,7 +2,7 @@
   "title": "bugBAY",
   "sku": "bb.rqp",
   "id": "bb.rqp",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "rom_format": 1,
   "repo": "meandgrok/repreq-tool",
   "category": "Planning & Vaults",
@@ -27,14 +27,16 @@
   "cli": {
     "name": "rqp",
     "script": "rqp.py",
-    "description": "bugBAY bays, tickets, replies, lanes and turns",
-    "usage": "rqp desk · rqp inbox · rqp find <text> · rqp ticket show <ref>",
+    "description": "bugBAY bays, tickets, threads, feeds, unread posts, lanes and turns",
+    "usage": "rqp desk · rqp feed · rqp unread · rqp inbox · rqp find <text> · rqp ticket show <ref>",
     "reads": [
       "desk",
       "inbox",
       "bays",
       "ticket",
-      "find"
+      "find",
+      "feed",
+      "unread"
     ]
   }
 }

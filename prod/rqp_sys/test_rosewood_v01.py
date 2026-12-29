@@ -43,7 +43,7 @@ class ManifestAndDocsTests(unittest.TestCase):
         self.assertEqual(m["title"], "bugBAY")
         self.assertEqual(m["sku"], "bb.rqp")
         self.assertEqual(m["id"], "bb.rqp")
-        self.assertEqual(m["version"], "0.1.0")
+        self.assertEqual(m["version"], "0.2.0")
         self.assertEqual(m["category"], "Planning & Vaults")
         self.assertEqual(m["drive"]["manual"], "DRIVE.md")
         self.assertEqual(m["cli"]["name"], "rqp")

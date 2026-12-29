@@ -8,21 +8,29 @@
 
 ![Drive it with Grok!](https://img.shields.io/badge/%E2%9C%A6-Drive%20it%20with%20Grok%21-6d28d9?style=for-the-badge&labelColor=b45309)
 
-Working Pocket ROM — local bug and request bay. Exported as-is in its current working condition.
+bugBAY 0.2.0 — a local bug and request bay where every ticket is a message-board thread.
 
 A Pocket ROM by Big Box, shared as part of [me & grok](https://github.com/meandgrok).
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/bugbay-dark.png">
   <source media="(prefers-color-scheme: light)" srcset="docs/screenshots/bugbay-light.png">
-  <img alt="bugBAY desk showing tickets grouped into My turn, Agent&#x27;s turn, Talking, and Paused, with a product bay listed below." src="docs/screenshots/bugbay-light.png" width="100%">
+  <img alt="bugBAY showing an invented demo ticket as a message-board thread with progress notes, questions and replies." src="docs/screenshots/bugbay-light.png" width="100%">
 </picture>
+
+## Threads and the feed
+
+Open a ticket to read it as a thread in chronological order. The original request comes first, followed by replies, progress notes, questions and screenshots. Use **Reply** under any post to answer that post in an inline form, or reply to the whole thread at the bottom. Lane moves appear as short notes in the thread, and a ticket that just moved is highlighted in the list and in its header.
+
+**Feed** shows the latest activity across all your bays. New posts appear automatically, and a reply you're writing stays in place while they arrive. The phone page shows the same posts, screenshots and lane moves.
+
+Each agent keeps track of the posts it has read with `unread` and `ack`. Stores from bugBAY 0.1.0 open without a conversion step.
 
 ## Drive it with Grok!
 
 bugBAY can be driven hands-free by an AI agent. Talk to your agent in chat
 ("file a bug in the Sample Game bay", "what tickets are waiting on me?")
-and it can read the desk, file tickets, reply, and move tickets between
+and it can read the desk, file tickets, post, ask questions, attach screenshots, reply to a specific post, and move tickets between
 lanes through bugBAY's command-line tool, `prod/rqp_sys/rqp.py`.
 
 And you can watch it happen. The bugBAY page has a **Follow** button (on by
@@ -41,7 +49,11 @@ A few things an agent can do from a terminal, while bugBAY is running:
 
 ```
 python prod/rqp_sys/rqp.py file --bay CHI --kind BUG --body "The save button does nothing"
-python prod/rqp_sys/rqp.py reply CHI·A --text "Fixed, ready to check"
+python prod/rqp_sys/rqp.py --by grok unread
+python prod/rqp_sys/rqp.py --by grok post CHI·A --progress --text "Checking the narrow layout"
+python prod/rqp_sys/rqp.py --by grok ask CHI·A --text "Should this also apply to the export menu?"
+python prod/rqp_sys/rqp.py --by grok reply CHI·A --to /a --text "Fixed, ready to check"
+python prod/rqp_sys/rqp.py --by grok ack CHI·A
 python prod/rqp_sys/rqp.py lane CHI·A --to test
 python prod/rqp_sys/rqp.py inbox --lane test
 python prod/rqp_sys/rqp.py view goto CHI·A
@@ -52,7 +64,9 @@ from the run lane to the test lane; other lane moves, and changing priority,
 sealing, reopening, or trashing a ticket, need the Owner to ask for that
 exact change (`--owner-asked`). Writes move the open page unless the agent
 adds `--no-focus`. `view goto` moves the page to a bay or ticket without
-changing anything. `python prod/rqp_sys/rqp.py --help` lists every command.
+changing anything. `python prod/rqp_sys/rqp.py --help` lists every command. See [DRIVE.md](DRIVE.md) for the full manual.
+Agents read new replies with `unread` and `ticket show` before each next
+step.
 
 ## How to run standalone
 
@@ -86,6 +100,23 @@ The server creates the store folder if it does not exist and prints the address 
 ## Running on a shared Surface
 
 bugBAY also runs as one of several Pocket ROMs on a shared Surface through the Pocket ROM launcher. In that setup `run.bat` starts it inside the deck host window; `run.bat` expects `ROM_DECK` to be present in the surrounding Pocket ROMs folder layout, so on its own it will report that the deck host is missing. For a standalone copy, use the commands above.
+
+## Changelog
+
+### 0.2.0
+
+- Every ticket is now a message-board thread, with progress notes, questions, screenshots and replies to specific posts.
+- Lane moves are recorded in the thread and highlight the ticket in the list and header.
+- Added a feed of recent activity across bays, and separate unread tracking for each agent.
+- The window updates when new posts arrive and keeps the draft, cursor and scroll position of a reply being written.
+- The phone page shows posts and screenshots, displays lane moves separately, and keeps the reply form above the on-screen keyboard.
+- Stores from 0.1.0 keep their existing tickets and replies.
+
+### 0.1.0
+
+- Bays and tickets in lanes, replies, agent follow mode, and the phone page.
+
+Also available in [CHANGELOG.md](CHANGELOG.md).
 
 ## Current condition
 
