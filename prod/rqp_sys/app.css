@@ -1404,3 +1404,48 @@ button { cursor: pointer; }
   .rw-rail-foot { justify-content: space-between; }
   .rw-canvas { padding: 14px 12px 28px; }
 }
+
+/* The desk skin styles the same shell classes; keep the narrow layout when its sheet loads later. */
+@media (max-width: 720px) {
+  body #bodyWrap {
+    display: flex;
+    flex-direction: column;
+  }
+  body #bodyWrap > #rail {
+    position: relative;
+    flex: 0 0 auto;
+    width: 100%;
+    min-width: 0;
+    max-height: 38%;
+    border-right: 0;
+    border-bottom: 1px solid var(--bb-edge);
+  }
+  body #rail .rw-rail-top { padding: 8px; }
+  body #rail .rw-rail-foot {
+    flex-direction: row;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    padding: 4px 8px 6px;
+    border-top: 0;
+  }
+  body #bodyWrap > #main {
+    flex: 1 1 auto;
+    width: 100%;
+    padding: 16px 16px 32px;
+    overflow-x: hidden;
+    overflow-y: auto;
+  }
+  body #main > * { flex-shrink: 0; max-width: 100%; }
+  body #main .bb-bays-grid { grid-template-columns: repeat(auto-fill, minmax(min(230px, 100%), 1fr)); }
+}
+@media (max-width: 460px) {
+  body #bodyWrap > #main { padding: 14px 12px 28px; }
+}
+
+:root .rw-place-row .rw-count {
+  color: var(--bb-ink-soft);
+}
+@media (max-width: 720px) {
+  body #rail .rw-place-list { flex-direction: row; flex-wrap: wrap; }
+}
