@@ -346,22 +346,58 @@
       } else {
         done = '<div class="pk-done"><button type="button" class="pk-btn" data-act="lane">' + icon("lane") + "Move lane</button></div>";
       }
+      var shots = function (list) {
+        if (!list || !list.length) return "";
+        return '<div class="pk-shots">' + list.map(function (name) {
+          var url = "/api/media/" + encodeURIComponent(t.bay) + "/" + encodeURIComponent(t.code) + "/" + encodeURIComponent(name);
+          return '<a href="' + esc(url) + '" target="_blank" rel="noopener"><img src="' + esc(url) + '" alt="Screenshot on ' + esc(t.ref) + '" loading="lazy"></a>';
+        }).join("") + "</div>";
+      };
+      var laneName = function (l) { return esc(LANE_NAME[l] || l || "?"); };
+      var tags = { progress: "Progress", question: "Question", shot: "Screenshot" };
+      var postCount = (t.thread || []).filter(function (r) { return r.kind !== "lane"; }).length;
       var slips = (t.thread || []).map(function (r) {
-        return '<article class="pk-slip' + (r.by === "owner" ? " is-owner" : "") + '"><div class="pk-slip-who"><b>' + esc(who(r.by)) + "</b><span>" +
-          esc(ago(r.at)) + '</span><span class="pk-ref">/' + esc(r.code) + '</span></div><div class="pk-md">' + md.render(r.text) + "</div></article>";
+        if (r.kind === "lane") {
+          return '<div class="pk-lane-note" data-post="' + esc(r.code) + '">' + icon("lane") +
+            '<div class="pk-lane-note-text"><b>' + esc(who(r.by)) + '</b> moved this from <b>' + laneName(r.lane_from) +
+            '</b> to <b>' + laneName(r.lane_to) + '</b><span>' + esc(ago(r.at)) + '</span></div></div>';
+        }
+        var quote = "";
+        if (r.to) {
+          var target = (t.thread || []).filter(function (m) { return m.code === r.to; })[0];
+          var targetBy = r.to === "a" ? t.added_by : target && target.by;
+          var targetText = r.to === "a" ? head : target ? (target.text || (target.shots && target.shots.length ? "Screenshot" : "")) : "";
+          quote = '<button type="button" class="pk-quote" data-jump="' + esc(r.to) + '"><b>In reply to /' + esc(r.to) +
+            (targetBy ? " · " + esc(who(targetBy)) : "") + '</b>' +
+            (targetText ? '<span>' + esc(String(targetText).split("\n")[0].slice(0, 110)) + '</span>' : "") + '</button>';
+        }
+        return '<article class="pk-slip' + (r.by === "owner" ? " is-owner" : "") + (r.kind === "question" ? " is-question" : "") +
+          '" data-post="' + esc(r.code) + '"><div class="pk-slip-who"><b>' + esc(who(r.by)) + "</b>" +
+          (Object.prototype.hasOwnProperty.call(tags, r.kind) ? '<span class="pk-post-tag">' + tags[r.kind] + "</span>" : "") +
+          "<span>" + esc(ago(r.at)) + '</span><span class="pk-ref">/' + esc(r.code) + "</span></div>" + quote +
+          (r.text ? '<div class="pk-md">' + md.render(r.text) + "</div>" : "") + shots(r.shots) + "</article>";
       }).join("");
       main.innerHTML =
         '<div class="pk-tbar"><a class="pk-ic" href="#/" aria-label="Back">' + icon("back") + '</a><span class="pk-ref">' + esc(t.ref) + "</span></div>" +
         '<div class="pk-tags">' + pill + turnPill(t, true) + '<span class="pk-kind is-' + esc(t.kind) + '">' + esc(KIND_WORD[t.kind] || t.kind) + "</span>" + pri + "</div>" +
         '<h1 class="pk-h1">' + md.inline(head) + (t.seal ? '<span class="pk-stamp">' + esc(t.seal.note) + "</span>" : "") + "</h1>" +
         '<p class="pk-by">Filed by ' + esc(who(t.added_by)) + " · " + esc(ago(t.created)) + (d.bay && d.bay.name ? " · " + esc(d.bay.name) : "") + "</p>" +
-        (rest ? '<div class="pk-md">' + md.render(rest) + "</div>" : "") +
+        (rest ? '<div class="pk-md" data-post="a">' + md.render(rest) + "</div>" : "") +
+        shots(t.first_shots) +
         done +
-        (slips ? '<section class="pk-thread"><h2 class="pk-sec-h">Thread <span class="n">' + t.thread.length + '</span></h2><div class="pk-slips">' + slips + "</div></section>" : "") +
+        (slips ? '<section class="pk-thread"><h2 class="pk-sec-h">Thread <span class="n">' + postCount + '</span></h2><div class="pk-slips">' + slips + "</div></section>" : "") +
         (t.sealed ? "" : '<form class="pk-reply" id="reply" autocomplete="off"><label for="reply-text">Reply</label>' +
           '<textarea id="reply-text" class="pk-text" rows="3" placeholder="Reply as Owner" enterkeyhint="enter" autocapitalize="sentences"></textarea>' +
           '<button type="submit" class="pk-btn">' + icon("send") + "Send</button></form>");
       main.onclick = function (ev) {
+        var jump = ev.target.closest("[data-jump]");
+        if (jump) {
+          var code = jump.getAttribute("data-jump");
+          var target = code === "a" ? main.querySelector(".pk-h1") :
+            Array.prototype.filter.call(main.querySelectorAll("[data-post]"), function (el) { return el.getAttribute("data-post") === code; })[0];
+          if (target) target.scrollIntoView({ block: "center" });
+          return;
+        }
         var b = ev.target.closest("[data-act]");
         if (!b) return;
         var a = b.getAttribute("data-act");
@@ -408,6 +444,50 @@
     var p = ev.target.closest && ev.target.closest("[data-turn]");
     if (p && (ev.key === "Enter" || ev.key === " ")) { ev.preventDefault(); ev.stopPropagation(); p.click(); }
   }, true);
+
+  /* ---------- room for the phone's on-screen keyboard ---------- */
+  var keyboardTimer = null;
+  function fitKeyboard() {
+    var form = $("#reply");
+    var field = $("#reply-text");
+    var editing = !!field && document.activeElement === field;
+    var vv = window.visualViewport;
+    document.body.classList.toggle("pk-typing", editing);
+    main.style.paddingBottom = "";
+    if (!editing || !form) {
+      document.body.style.removeProperty("--pk-keyboard");
+      return;
+    }
+    var top = vv ? vv.offsetTop : 0;
+    var height = vv ? vv.height : window.innerHeight;
+    var bottom = top + height;
+    // iOS overlays the keyboard without always resizing the page.
+    var covered = vv ? Math.max(0, window.innerHeight - vv.height) : 0;
+    main.style.paddingBottom = "calc(" + Math.round(covered + 28) + "px + env(safe-area-inset-bottom))";
+    document.body.style.setProperty("--pk-keyboard", Math.round(covered) + "px");
+    var rect = form.getBoundingClientRect();
+    if (rect.bottom > bottom - 12) {
+      var down = Math.min(rect.bottom - (bottom - 12), Math.max(0, rect.top - top - 8));
+      if (down > 0) window.scrollBy(0, down);
+    } else if (rect.top < top + 8) {
+      window.scrollBy(0, rect.top - top - 8);
+    }
+  }
+  function queueKeyboardFit() {
+    clearTimeout(keyboardTimer);
+    keyboardTimer = setTimeout(fitKeyboard, 120);
+  }
+  document.addEventListener("focusin", function (ev) {
+    if (ev.target.id === "reply-text") { fitKeyboard(); queueKeyboardFit(); }
+  });
+  document.addEventListener("focusout", function (ev) {
+    if (ev.target.id === "reply-text") queueKeyboardFit();
+  });
+  if (window.visualViewport) {
+    window.visualViewport.addEventListener("resize", queueKeyboardFit);
+  }
+  window.addEventListener("resize", queueKeyboardFit);
+  window.addEventListener("hashchange", queueKeyboardFit);
 
   /* ---------- router ---------- */
   function route() {

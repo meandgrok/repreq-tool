@@ -247,3 +247,33 @@ a { color: var(--pk-talk); }
 .pk-lab { font-size: 13px; font-weight: 700; letter-spacing: .14em; text-transform: uppercase; color: var(--pk-mute); }
 .pk-chips.is-wrap { flex-wrap: wrap; overflow: visible; margin: 0; padding: 0 0 2px; }
 .pk-sheet .pk-chip[aria-pressed="false"] { background: var(--pk-card-hi); }
+
+/* ---- v0.2: message-board posts, screenshots and lane moves ---- */
+.pk-slip-who { flex-wrap: wrap; row-gap: 4px; overflow-wrap: anywhere; }
+.pk-post-tag { border: 1px solid var(--pk-edge); border-radius: 6px; padding: 0 6px; font-size: 12px; color: var(--pk-soft); }
+.pk-slip.is-question { box-shadow: inset 3px 0 0 var(--pk-talk); }
+.pk-lane-note { display: flex; align-items: flex-start; gap: 9px; margin: 0 8px; padding: 9px 12px;
+  border: 1px dashed var(--pk-edge); border-radius: var(--pk-radius-sm); color: var(--pk-soft);
+  font-size: 14px; line-height: 1.45; overflow-wrap: anywhere; }
+.pk-lane-note > svg { width: 16px; height: 16px; flex: 0 0 16px; margin-top: 2px; fill: none; stroke: currentColor; stroke-width: 1.8; }
+.pk-lane-note-text { min-width: 0; }
+.pk-lane-note b { color: var(--pk-ink); font-weight: 600; }
+.pk-lane-note span { display: block; color: var(--pk-mute); font-size: 12px; margin-top: 2px; }
+.pk-quote { display: block; width: 100%; margin: 8px 0 10px; padding: 6px 10px; text-align: left;
+  border: 0; border-left: 2px solid var(--pk-you); background: transparent; color: var(--pk-mute);
+  font-size: 14px; line-height: 1.4; overflow-wrap: anywhere; }
+.pk-quote b { display: block; color: var(--pk-soft); font-weight: 600; font-size: 13px; }
+.pk-quote span { display: block; }
+.pk-shots { display: grid; gap: 8px; margin-top: 10px; }
+.pk-shots a { display: block; overflow: hidden; border: 1px solid var(--pk-edge); border-radius: var(--pk-radius-sm); background: var(--pk-field); }
+.pk-shots img { display: block; width: 100%; max-height: 360px; object-fit: contain; }
+
+/* Keep the inline reply and Send button above the on-screen keyboard. */
+body.pk-typing .pk-reply { gap: 8px; }
+body.pk-typing #reply-text { min-height: 72px; height: 88px; padding: 10px 12px; }
+body.pk-typing .pk-reply .pk-btn { min-height: 44px; }
+body.pk-typing .pk-toast { bottom: calc(12px + var(--pk-keyboard, 0px)); }
+@media (max-height: 360px) {
+  body.pk-typing #reply-text { min-height: 60px; height: 64px; }
+  body.pk-typing .pk-reply label { font-size: 12px; }
+}
