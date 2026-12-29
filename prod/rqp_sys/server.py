@@ -408,6 +408,10 @@ def route(store: Store, method: str, path: str, q: dict[str, str], body: dict[st
             return 200, {"ok": True, "bay": Store.public_bay(row, full=True)}
         m = BAY_TICKETS_RE.match(path)
         if m:
+            # Attribute a ticket filed as the owner on this PC to the owner. This changes attribution only.
+            who = viewer == "host" and one_line(body.get("by")).lower() == "owner"
+            if who and not actor.owner:
+                actor = Actor(name="owner", owner=True, source=actor.source, focus=actor.focus)
             proof = body.get("proof") if isinstance(body.get("proof"), list) else (
                 [body["proof"]] if body.get("proof") else [])
             t = store.file_ticket(actor, m.group(1), body.get("body", ""), body.get("kind", "IDA"),

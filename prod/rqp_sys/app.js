@@ -241,7 +241,7 @@
   /* ---------- API helper ---------- */
   async function api(path, body) {
     const opt = body
-      ? { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) }
+      ? { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ as: "owner", source: "ui", ...body }) }
       : { cache: "no-store" };
     const writing = !!body && path !== "/api/view";
     if (writing) {

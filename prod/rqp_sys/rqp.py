@@ -42,6 +42,7 @@ import argparse
 import datetime as dt
 import json
 import os
+import re
 import sys
 from pathlib import Path
 from typing import Any
@@ -89,7 +90,9 @@ def call(a: argparse.Namespace, method: str, path: str, q: dict[str, str] | None
         actor = Actor(name=body.get("by", "") if method == "POST" else "",
                       owner_asked=bool(body.get("owner_asked")), source=body.get("source", ""),
                       focus=not body.get("no_focus"), qa_confirmed=bool(body.get("qa_confirmed")))
-        if actor.name.lower() in ("owner", "host"):
+        if actor.name.lower() == "owner" and method == "POST" and re.fullmatch(r"/api/bays/[A-Z]{2,4}/tickets", path):
+            actor.owner = True
+        elif actor.name.lower() in ("owner", "host"):
             actor.name = "agent"
         return server.route(st, method, path, q or {}, body, actor)
     import urllib.error
