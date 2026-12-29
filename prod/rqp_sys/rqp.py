@@ -108,9 +108,9 @@ def call(a: argparse.Namespace, method: str, path: str, q: dict[str, str] | None
         try:
             return e.code, json.loads(e.read().decode("utf-8", "replace"))
         except ValueError:
-            return e.code, {"ok": False, "error": f"REPREQ answered {e.code}"}
+            return e.code, {"ok": False, "error": f"bugBAY answered {e.code}"}
     except urllib.error.URLError as e:
-        raise SystemExit(f"REPREQ is not answering at {base_url(a)} ({e.reason}). "
+        raise SystemExit(f"bugBAY is not answering at {base_url(a)} ({e.reason}). "
                          "Use --store PATH for a scratch store.") from None
 
 

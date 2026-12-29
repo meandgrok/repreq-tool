@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""REPREQ (bb.rqp): the Big Box bug bay.
+"""bugBAY (bb.rqp): the Big Box bug bay.
 
 One bay per product. Tickets (IDA / BUG / CHG) move through lanes:
   discussion -> talk (agents reply, nobody builds)
@@ -94,7 +94,7 @@ def bind_refusal(host: str, secret: str) -> str:
     """Why this server must not bind `host`, or "" when it may. Anything but loopback needs the passphrase."""
     if is_loopback_host(host) or secret:
         return ""
-    return f"REPREQ: refusing to bind {host} without a LAN passphrase in {LAN_FILE.name}"
+    return f"bugBAY: refusing to bind {host} without a LAN passphrase in {LAN_FILE.name}"
 
 
 def pocket_name(path: str) -> str:
@@ -449,7 +449,7 @@ def main() -> int:
     try:
         root = data_root()
     except FileNotFoundError as e:
-        print(f"REPREQ: {e}", file=sys.stderr)
+        print(f"bugBAY: {e}", file=sys.stderr)
         return 2
     SECRET = read_passphrase(LAN_FILE)
     why = bind_refusal(HOST, SECRET)
@@ -459,7 +459,7 @@ def main() -> int:
     STORE = Store(root)
     STORE.ensure()
     httpd = ThreadingHTTPServer((HOST, PORT), Handler)
-    print(f"REPREQ · {SKU} · http://{HOST}:{PORT}/")
+    print(f"bugBAY · {SKU} · http://{HOST}:{PORT}/")
     print(f"  store: {root}")
     print(f"  lan: {'gated (phone: /pocket/)' if not is_loopback_host(HOST) else 'off (this PC only)'}")
     try:

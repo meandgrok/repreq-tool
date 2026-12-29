@@ -159,7 +159,7 @@ Receipt to owner: `Replied on DEMO·A (/c) and moved DEMO·A from run → test (
 python3 rqp.py --by grok --source chat lane DEMO·B --to run
 ```
 
-Exit code `3` (`refused: Only Owner moves tickets to run; pass --owner-asked only when she asked for it`).
+Exit code `3` (`refused: agents only move run -> test (shipped). DEMO·B discussion -> run needs --owner-asked`).
 Action: Do not retry with `--owner-asked`. Report the refusal to the owner and ask whether she wants `DEMO·B` moved to `run`.
 
 ## 9. Guardrails and recovery

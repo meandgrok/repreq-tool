@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""REPREQ -> The Deck Host."""
+"""bugBAY -> The Deck Host."""
 
 from __future__ import annotations
 
@@ -30,7 +30,7 @@ def main() -> int:
         sys.executable,
         str(DECK),
         "--title",
-        "REPREQ",
+        "bugBAY",
         "--profile",
         "desk",
         "--width",
@@ -48,7 +48,7 @@ def main() -> int:
         "--spawn-cwd",
         str(SYS),
     ]
-    print("REPREQ · bb.rqp · Deck Host")
+    print("bugBAY · bb.rqp · Deck Host")
     return subprocess.call(cmd)
 
 

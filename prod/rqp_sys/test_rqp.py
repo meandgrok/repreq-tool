@@ -569,7 +569,7 @@ class Http(Scratch):
         self.assertEqual((r.status, r.getheader("Location")), (303, "/pocket/"))
         code, raw = self.req("GET", "/pocket/")
         self.assertEqual(code, 200)
-        self.assertIn(b'apple-mobile-web-app-title" content="REPREQ"', raw)
+        self.assertIn(b'apple-mobile-web-app-title" content="bugBAY"', raw)
         for name, ctype in self.server.POCKET_FILES.items():
             r = urllib.request.urlopen(self.base + "/pocket/" + name, timeout=5)
             self.assertEqual((r.status, r.headers["Content-Type"]), (200, ctype), name)
@@ -578,7 +578,7 @@ class Http(Scratch):
                     "/pocket/server.py", "/pocket/app.css/x"):
             self.assertEqual(self.req("GET", bad)[0], 404, bad)
         man = json.loads((self.server.POCKET_DIR / "manifest.webmanifest").read_text(encoding="utf-8"))
-        self.assertEqual((man["short_name"], man["start_url"], man["display"]), ("REPREQ", "/pocket/", "standalone"))
+        self.assertEqual((man["short_name"], man["start_url"], man["display"]), ("bugBAY", "/pocket/", "standalone"))
 
     def test_pocket_js_has_no_lookbehind(self):
         for name in ("app.js", "md.js"):

@@ -1,4 +1,4 @@
-/* REPREQ pocket (bb.rqp): the phone's portrait page.
+/* bugBAY pocket (bb.rqp): the phone's portrait page.
  * Routes: #/ (Your turn first, then the other lanes) · #/all (everything open + search, RQP·M) · "+" in the header (new ticket sheet, RQP·N) · #/t/BAY/CODE (one ticket).
  * Uses the desk's own API and the same seal / reopen / lane / reply routes. Every write carries the
  * ticket's etag, so a write based on a stale screen is refused (409) and nothing is overwritten.
@@ -50,7 +50,7 @@
       if (res.status === 401) { location.href = "/__lan/login?next=" + encodeURIComponent("/pocket/" + location.hash); throw new Error("Passphrase needed"); }
       return res.json().catch(function () { return {}; }).then(function (data) {
         if (!res.ok || data.ok === false) {
-          var err = new Error(data.error || ("REPREQ answered " + res.status));
+          var err = new Error(data.error || ("bugBAY answered " + res.status));
           err.status = res.status; throw err;
         }
         return data;
@@ -414,7 +414,7 @@
     var all = !r && location.hash === "#/all";
     return (r ? renderTicket(r.bay, r.code) : all ? renderAll() : renderHome()).catch(function (e) {
       if (e.status === 404 && r) { toast("That ticket isn't there any more."); location.hash = "#/"; return; }
-      main.innerHTML = '<p class="pk-empty">' + esc(e.message || "REPREQ didn't answer") + "</p>";
+      main.innerHTML = '<p class="pk-empty">' + esc(e.message || "bugBAY didn't answer") + "</p>";
     });
   }
   window.addEventListener("hashchange", function () { closeSheet(); render().then(function () { scrollTo(0, 0); }); });

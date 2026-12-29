@@ -81,8 +81,6 @@ The server creates the store folder if it does not exist and prints the address 
 
 bugBAY also runs as one of several Pocket ROMs on a shared Surface through the Pocket ROM launcher. In that setup `run.bat` starts it inside the deck host window; `run.bat` expects `ROM_DECK` to be present in the surrounding Pocket ROMs folder layout, so on its own it will report that the deck host is missing. For a standalone copy, use the commands above.
 
-`run-lan.bat` starts a phone/LAN copy on port 43194, which only starts when a passphrase is present in `prod/lan.local`. That file is local configuration and is not included in this export.
-
 ## Current condition
 
 Working Pocket ROM — local bug and request bay. Exported as-is in its current working condition.

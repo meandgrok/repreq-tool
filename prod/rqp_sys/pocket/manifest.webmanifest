@@ -1,7 +1,7 @@
 {
-  "name": "Pocket REPREQ",
-  "short_name": "REPREQ",
-  "description": "Your REPREQ tickets on your phone: check, seal, reply.",
+  "name": "Pocket bugBAY",
+  "short_name": "bugBAY",
+  "description": "Your bugBAY tickets on your phone: check, seal, reply.",
   "start_url": "/pocket/",
   "scope": "/pocket/",
   "display": "standalone",
