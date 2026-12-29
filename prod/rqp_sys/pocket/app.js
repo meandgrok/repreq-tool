@@ -681,6 +681,7 @@
 
   api("/api/meta").then(function (m) {
     state.meta = m;
+    if (m.version) $("#pk-version").textContent = "bugBAY v" + m.version;
     if (!m.is_owner) {
       var w = $("#who");
       w.innerHTML = "You're signed in as <b>" + esc(m.viewer) + "</b>, so sealing and lane moves are off. " +

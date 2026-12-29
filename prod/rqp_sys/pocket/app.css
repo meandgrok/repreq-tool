@@ -300,3 +300,5 @@ body.pk-typing .pk-toast { bottom: calc(12px + var(--pk-keyboard, 0px)); }
 .pk-inline-reply .pk-send { background: var(--pk-go); color: var(--pk-go-ink); }
 body.pk-typing .pk-inline-reply { padding: 10px; gap: 6px; }
 body.pk-typing #pk-inline-text { min-height: 64px; height: 76px; }
+
+.pk-version { padding: 0 16px calc(20px + env(safe-area-inset-bottom)); text-align: center; color: var(--pk-mute); font-size: 12px; }

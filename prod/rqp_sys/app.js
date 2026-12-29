@@ -385,6 +385,7 @@
 
   function showShortcuts() {
     ask("Keyboard shortcuts", `
+      <p class="bb-version" data-bb-version>${esc(state.meta && state.meta.version ? "bugBAY v" + state.meta.version : "bugBAY")}</p>
       <table class="rw-keys-table">
         <tr><td>Toggle sidebar</td><td><kbd>Ctrl</kbd> + <kbd>\</kbd></td></tr>
         <tr><td>Search tickets</td><td><kbd>/</kbd> or <kbd>Ctrl</kbd> + <kbd>K</kbd></td></tr>
@@ -771,9 +772,10 @@
 
     const posts = (t.thread || []).map((m) => {
       if (m.kind === "lane") {
+        const laneReply = inlineReplyHtml(t, m.code);
         return '<div class="bb-lane-note" id="post-' + esc(m.code) + '" data-post="' + esc(m.code) + '">' +
           icon("i-lane") + "<span><b>" + esc(who(m.by)) + '</b> moved this from <span class="bb-lane-chip is-' + esc(m.lane_from || "") + '">' + esc(LANE_NAME[m.lane_from] || m.lane_from || "?") + '</span> to <span class="bb-lane-chip is-' + esc(m.lane_to || "") + '">' + esc(LANE_NAME[m.lane_to] || m.lane_to || "?") + "</span></span>" +
-          '<span class="bb-lane-note-meta"><time>' + esc(clockTime(m.at)) + '</time><span class="bb-post-code">/' + esc(m.code) + "</span></span></div>";
+          '<span class="bb-lane-note-meta"><time>' + esc(clockTime(m.at)) + '</time><span class="bb-post-code">/' + esc(m.code) + "</span></span></div>" + (laneReply ? '<div class="bb-lane-reply">' + laneReply + "</div>" : "");
       }
       const kind = m.kind || "reply";
       const tag = POST_WORD[kind] ? '<span class="bb-post-tag is-' + esc(kind) + '">' + esc(POST_WORD[kind]) + "</span>" : "";
@@ -1494,7 +1496,30 @@
     }
   });
 
+  async function copyPost(postEl, text, message) {
+    try {
+      await navigator.clipboard.writeText(text);
+      toast(message, "success");
+    } catch (_) {
+      const panel = postEl.querySelector(".bb-post-main") || postEl;
+      let box = panel.querySelector(".bb-copy-fallback");
+      if (!box) {
+        box = document.createElement("textarea");
+        box.className = "bb-copy-fallback";
+        box.readOnly = true;
+        box.rows = 3;
+        box.setAttribute("aria-label", "Text to copy");
+        panel.appendChild(box);
+      }
+      box.value = text;
+      box.focus();
+      box.select();
+      toast("The text is selected so you can copy it.", "info");
+    }
+  }
+
   document.addEventListener("contextmenu", (ev) => {
+    if (!(ev.target instanceof Element)) return;
     const tEl = ev.target.closest("[data-ctx-ticket]");
     if (tEl) {
       ev.preventDefault();
@@ -1506,7 +1531,34 @@
     if (bEl) {
       ev.preventDefault();
       openBayMenu(bEl.dataset.ctxBay, { x: ev.clientX, y: ev.clientY });
+      return;
     }
+    // Keep text fields' own spelling and editing menus.
+    if (ev.target.closest("textarea, input, select, form, [contenteditable='true']")) return;
+    const postEl = ev.target.closest("#main .bb-board [data-post]");
+    const t = state.ticket;
+    if (!postEl || !t) return;
+    const code = postEl.dataset.post;
+    const entry = code === "a" ? { text: t.body || "" } : (t.thread || []).find((m) => m.code === code);
+    if (!entry) return;
+    ev.preventDefault();
+    const items = [];
+    if (!t.sealed) {
+      items.push({ label: "Reply", icon: "i-reply", fn: () => {
+        captureDrafts();
+        state.replyTo = { ref: t.ref, to: code };
+        render(true).then(() => {
+          const ta = main.querySelector("form[data-reply-form][data-to='" + CSS.escape(code) + "'] textarea");
+          if (ta) { ta.focus(); ta.scrollIntoView({ block: "nearest" }); }
+        });
+      } });
+    }
+    const fullCode = t.ref + "/" + code;
+    items.push(
+      { label: "Copy text", icon: "rw-ic-copy-path", fn: () => copyPost(postEl, entry.text || "", "Copied post text.") },
+      { label: "Copy post code", icon: "rw-ic-copy-path", fn: () => copyPost(postEl, fullCode, "Copied " + fullCode) }
+    );
+    openMenu({ x: ev.clientX, y: ev.clientY }, items);
   });
 
   function focusFootReply() {
@@ -1755,7 +1807,10 @@
   });
 
   Promise.all([
-    api("/api/meta").then((m) => { state.meta = m; }).catch(() => {}),
+    api("/api/meta").then((m) => {
+      state.meta = m;
+      document.querySelectorAll("[data-bb-version]").forEach((el) => { el.textContent = m.version ? "bugBAY v" + m.version : ""; });
+    }).catch(() => {}),
     api("/api/desk").then((d) => { state.desk = d; state.rev = d.rev || 0; }).catch(() => {}),
   ]).finally(() => {
     render();

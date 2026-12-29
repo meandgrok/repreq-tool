@@ -1584,3 +1584,10 @@ button { cursor: pointer; }
 .bb-lane-note > svg { align-self: start; margin-top: 3px; }
 .bb-lane-note-meta { grid-column: 2; display: flex; align-items: baseline; gap: 10px; font-size: 11.5px; }
 .bb-lane-note-meta time { margin-left: 0; }
+
+.bb-version { color: var(--bb-mute); font-size: 11.5px; font-variant-numeric: tabular-nums; }
+.rw-rail-foot .bb-version { padding: 0 2px; }
+.bb-version:empty { display: none; }
+.bb-lane-note .bb-copy-fallback { grid-column: 1 / -1; }
+.bb-lane-reply { margin: 0 0 8px 50px; }
+@media (max-width: 720px) { .bb-lane-reply { margin-left: 0; } }

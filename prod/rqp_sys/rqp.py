@@ -49,7 +49,7 @@ from typing import Any
 from urllib.parse import quote, urlencode
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from rqpstore import KINDS, LANES, PRIORITIES, STATUSES, TURNS, Actor, StoreError, parse_ref  # noqa: E402
+from rqpstore import rom_version, KINDS, LANES, PRIORITIES, STATUSES, TURNS, Actor, StoreError, parse_ref  # noqa: E402
 
 
 # ---------- transport ----------
@@ -469,6 +469,7 @@ def build() -> argparse.ArgumentParser:
     common = _common(True)
     p = argparse.ArgumentParser(prog="rqp.py", description=__doc__,
                                 formatter_class=argparse.RawDescriptionHelpFormatter, parents=[_common(False)])
+    p.add_argument("--version", action="version", version="bugBAY " + rom_version())
     sub = p.add_subparsers(dest="verb", required=True)
 
     s = sub.add_parser("inbox", parents=[common]); s.add_argument("--lane", choices=LANES); s.add_argument("--bay")

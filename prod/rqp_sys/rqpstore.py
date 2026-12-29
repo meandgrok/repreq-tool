@@ -411,6 +411,15 @@ def store_lock(root: Path, timeout: float = 20.0):
         fh.close()
 
 
+def rom_version() -> str:
+    """The version in this ROM's manifest."""
+    try:
+        import json
+        return str(json.loads((Path(__file__).resolve().parents[2] / "rom.manifest").read_text(encoding="utf-8-sig")).get("version") or "")
+    except (OSError, ValueError, AttributeError):
+        return ""
+
+
 POST_KINDS = ("reply", "progress", "question", "shot", "lane")
 LANE_WORDS = {"discussion": "Talking", "paused": "Paused", "run": "Agent's turn",
               "test": "Your turn · check it", "closed": "Your turn · seal it"}

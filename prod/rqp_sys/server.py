@@ -35,7 +35,7 @@ ROM_ROOT = PROD.parent                          # repo root
 sys.path.insert(0, str(HERE))
 
 import lan_gate  # noqa: E402
-from rqpstore import (SKU, Actor, Store, StoreError, data_root, one_line, LANE_LAW,  # noqa: E402
+from rqpstore import (rom_version, SKU, Actor, Store, StoreError, data_root, one_line, LANE_LAW,  # noqa: E402
                       KINDS, LANES, PRIORITIES, STATUSES, TURNS)
 
 HOST = os.environ.get("REPREQ_HOST", "127.0.0.1").strip() or "127.0.0.1"
@@ -384,10 +384,10 @@ def route(store: Store, method: str, path: str, q: dict[str, str], body: dict[st
     try:
         if method == "GET":
             if path == "/api/health":
-                return 200, {"ok": True, "sku": SKU, "title": TITLE, "port": PORT,
+                return 200, {"ok": True, "sku": SKU, "title": TITLE, "version": rom_version(), "port": PORT,
                              "store": str(store.root), "lan": not is_loopback_host(HOST)}
             if path == "/api/meta":
-                return 200, {"ok": True, "kinds": KINDS, "lanes": LANES, "priorities": PRIORITIES,
+                return 200, {"ok": True, "version": rom_version(), "kinds": KINDS, "lanes": LANES, "priorities": PRIORITIES,
                              "statuses": STATUSES, "turns": TURNS, "law": LANE_LAW, "viewer": viewer,
                              "is_owner": viewer in ("host", "owner")}
             if path == "/api/desk":

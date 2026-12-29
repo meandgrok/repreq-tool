@@ -213,5 +213,67 @@ class ThreadUI(Base):
         self.assertIn("/d", p.locator('.pk-lane-note[data-post="d"]').inner_text())
         self.assertEqual(self.errors, [])
 
+    def test_post_context_menu_and_version(self):
+        import json
+        d, p = self.page(), self.page(phone=True)
+        d.goto(self.origin + "/#/bay/DEMO/A")
+        d.wait_for_selector("#post-c")
+        menu = d.locator("#menu")
+
+        d.locator("#post-c .bb-post-body").click(button="right")
+        self.assertEqual([x.strip() for x in menu.locator("[role=menuitem]").all_inner_texts()],
+                         ["Reply", "Copy text", "Copy post code"])
+        style = menu.locator("[role=menuitem]").first.evaluate(
+            "e => ({h:e.getBoundingClientRect().height, fs:parseFloat(getComputedStyle(e).fontSize), icons:e.querySelectorAll('svg').length})")
+        self.assertAlmostEqual(style["h"], 27, delta=1.5)
+        self.assertEqual(style["icons"], 1)
+        menu.get_by_role("menuitem", name="Copy text").click()
+        self.assertEqual(d.evaluate("navigator.clipboard.readText()"), "Which side should Export use?")
+
+        d.locator("#post-c .bb-post-body").click(button="right")
+        menu.get_by_role("menuitem", name="Copy post code").click()
+        d.wait_for_function("document.querySelector('#toast').textContent.includes('DEMO·A/c')")
+        self.assertEqual(d.evaluate("navigator.clipboard.readText()"), "DEMO·A/c")
+
+        d.locator("#post-c .bb-post-body").click(button="right")
+        menu.get_by_role("menuitem", name="Reply").click()
+        form = d.locator("#post-c form[data-reply-form]")
+        form.locator("textarea").fill("Draft for c")
+        # Reopening from the menu keeps the draft.
+        prevented = form.locator("textarea").evaluate("""e => {
+          const ev=new MouseEvent('contextmenu',{bubbles:true,cancelable:true});
+          e.dispatchEvent(ev); return ev.defaultPrevented;
+        }""")
+        self.assertFalse(prevented)
+        d.locator("#post-c .bb-post-body").click(button="right")
+        menu.get_by_role("menuitem", name="Reply").click()
+        self.assertEqual(form.locator("textarea").input_value(), "Draft for c")
+
+        d.locator("#post-d").click(button="right")
+        menu.get_by_role("menuitem", name="Reply").click()
+        d.wait_for_selector(".bb-lane-reply textarea")
+        d.locator("#post-a .bb-headline").click(button="right")
+        menu.get_by_role("menuitem", name="Copy post code").click()
+        d.wait_for_function("document.querySelector('#toast').textContent.includes('DEMO·A/a')")
+        self.assertEqual(d.evaluate("navigator.clipboard.readText()"), "DEMO·A/a")
+
+        self.st.seal(OWNER, "DEMO", "A")
+        d.reload()
+        d.wait_for_selector("#post-c")
+        d.locator("#post-c .bb-post-body").click(button="right")
+        self.assertEqual([x.strip() for x in menu.locator("[role=menuitem]").all_inner_texts()],
+                         ["Copy text", "Copy post code"])
+        d.keyboard.press("Escape")
+
+        version = json.loads((HERE.parent.parent / "rom.manifest").read_text())["version"]
+        d.wait_for_function("document.querySelector('.rw-rail-foot .bb-version').textContent.includes('v')")
+        self.assertEqual(d.locator(".rw-rail-foot .bb-version").inner_text(), "bugBAY v" + version)
+        self.open_phone(p)
+        p.wait_for_function("document.querySelector('#pk-version').textContent.includes('v')")
+        self.assertEqual(p.locator("#pk-version").inner_text(), "bugBAY v" + version)
+        health = json.load(urllib.request.urlopen(self.origin + "/api/health"))
+        self.assertEqual(health["version"], version)
+        self.assertEqual(self.errors, [])
+
 if __name__ == "__main__":
     unittest.main()
