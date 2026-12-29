@@ -17,15 +17,17 @@ and the gate; the desk page stays on this PC. iOS may fetch the home-screen icon
 
 from __future__ import annotations
 
+import ipaddress
 import json
 import mimetypes
 import os
 import re
+import socket
 import sys
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Any
-from urllib.parse import parse_qs, unquote, urlparse
+from urllib.parse import parse_qs, unquote, urlparse, urlsplit
 
 HERE = Path(__file__).resolve().parent          # rqp_sys
 PROD = HERE.parent                              # prod
@@ -117,6 +119,29 @@ def lan_may_open(path: str) -> bool:
     return p == "/pocket" or p.startswith("/pocket/") or p.startswith("/api/")
 
 
+def _ip(value: str):
+    try:
+        ip = ipaddress.ip_address(value.split("%", 1)[0].strip("[]"))
+    except ValueError:
+        return None
+    if isinstance(ip, ipaddress.IPv6Address) and ip.ipv4_mapped:
+        return ip.ipv4_mapped
+    return ip
+
+
+def _authority(value: str) -> tuple[str, int] | None:
+    """Parse a plain host[:port]; refuse user info, paths and other malformed values."""
+    if not value or any(c.isspace() or c in "/\\?#@," for c in value):
+        return None
+    try:
+        u = urlsplit("//" + value)
+        name = (u.hostname or "").lower()
+        port = u.port if u.port is not None else 80
+    except ValueError:
+        return None
+    return (name, port) if name else None
+
+
 class Handler(SimpleHTTPRequestHandler):
     server_version = "REPREQ/1"
 
@@ -178,6 +203,75 @@ class Handler(SimpleHTTPRequestHandler):
         return Actor(name=name, owner=False, owner_asked=bool(body.get("owner_asked")) and local,
                      source=one_line(body.get("source")), focus=not body.get("no_focus"),
                      qa_confirmed=bool(body.get("qa_confirmed")) and local)
+
+    def parse_request(self) -> bool:
+        """One guard for every method, before the LAN gate or any route runs."""
+        if not super().parse_request():
+            return False
+        return self._request_guard()
+
+    def _refuse(self, code: int, error: str) -> bool:
+        self.close_connection = True
+        # Drain a small unread body so the client receives the refusal instead of a reset.
+        try:
+            n = int(self.headers.get("Content-Length") or 0)
+            if 0 < n <= 256 * 1024:
+                self.connection.settimeout(1)
+                self.rfile.read(n)
+        except (ValueError, OSError):
+            pass
+        self._json(code, {"ok": False, "error": error})
+        return False
+
+    def _allowed_host(self, name: str) -> bool:
+        ip = _ip(name)
+        if name == "localhost" or (ip is not None and ip.is_loopback):
+            return True
+        if is_loopback_host(HOST) or not SECRET:
+            return False  # LAN names and addresses only on the passphrase-protected LAN server
+        if name == HOST.lower().strip("[]"):
+            return True
+        if ip is not None:
+            try:
+                local = _ip(str(self.connection.getsockname()[0]))
+            except OSError:
+                local = None
+            return local is not None and ip == local
+        machine = socket.gethostname().lower()
+        return name in (machine, machine.split(".", 1)[0], machine.split(".", 1)[0] + ".local")
+
+    def _request_guard(self) -> bool:
+        hosts = self.headers.get_all("Host") or []
+        host = _authority(hosts[0]) if len(hosts) == 1 else None
+        if host is None or host[1] != self.server.server_address[1] or not self._allowed_host(host[0]):
+            return self._refuse(403, "refused: this Host is not allowed")
+        path = urlparse(self.path).path
+        logout = path == lan_gate.LOGOUT and not lan_gate.is_local(self)
+        if self.command in ("GET", "HEAD") and not logout:
+            return True
+
+        origins = self.headers.get_all("Origin") or []
+        if origins:
+            origin = origins[0]
+            same = origin.lower().startswith("http://") and _authority(origin[7:]) == host
+            if len(origins) != 1 or not same:
+                return self._refuse(403, "refused: this Origin is not allowed")
+        # No Origin is normal for rqp.py and other local command-line clients.
+        # Browsers that omit Origin still identify cross-site requests here.
+        fetch_site = (self.headers.get("Sec-Fetch-Site") or "").lower()
+        if not origins and fetch_site in ("cross-site", "same-site"):
+            return self._refuse(403, "refused: this request came from another origin")
+
+        if self.command in ("GET", "HEAD"):
+            return True  # LAN logout only clears the cookie
+        types = self.headers.get_all("Content-Type") or []
+        ctype = types[0].split(";", 1)[0].strip().lower() if len(types) == 1 else ""
+        if ctype == "application/json":
+            return True
+        # The passphrase page is a plain HTML form. Only this login endpoint accepts its form encoding.
+        if self.command == "POST" and path == lan_gate.LOGIN and ctype == "application/x-www-form-urlencoded":
+            return True
+        return self._refuse(415, "refused: send application/json")
 
     # ---- GET / POST ----
     def do_GET(self) -> None:  # noqa: N802
