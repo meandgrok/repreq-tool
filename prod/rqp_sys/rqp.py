@@ -240,9 +240,15 @@ def v_ticket(a):
     lines = [f"{t['ref']} · {t['kind']} · {t['lane']} · {t['priority']}"
              + (f" · SEALED {t['seal']['note']} by {t['seal']['by']}" if t.get("seal") else ""),
              f"  filed by {t['added_by'] or '?'} {when(t['created'])}", "", t["body"], ""]
+    for shot in t.get("first_shots") or []:
+        lines.append(f"  screenshot on /a: /api/media/{t['bay']}/{t['code']}/{shot}")
     for r in t["thread"]:
-        lines.append(f"  /{r['code']} {r['by']} · {when(r['at'])}")
+        tag = "" if (r.get("kind") or "reply") == "reply" else f" [{r['kind']}]"
+        ans = f" (reply to /{r['to']})" if r.get("to") else ""
+        lines.append(f"  /{r['code']} {r['by']} · {when(r['at'])}{tag}{ans}")
         lines.extend("     " + ln for ln in r["text"].split("\n"))
+        for shot in r.get("shots") or []:
+            lines.append(f"     screenshot: /api/media/{t['bay']}/{t['code']}/{shot}")
     for p in t.get("proof") or []:
         lines.append(f"  proof: {p}")
     if a.focus:
@@ -291,10 +297,100 @@ def v_reply(a):
     body = {"text": text_arg(a.text, a.text_file, "text")}
     if a.turn:
         body["turn"] = a.turn
+    if getattr(a, "to", ""):
+        body["to"] = a.to
     obj = must(call(a, "POST", f"/api/tickets/{bay}/{code}/reply", body=body))
     last = (obj["ticket"].get("thread") or [{}])[-1].get("code", "?")
     now_turn = obj["ticket"].get("turn_now")
     emit(a, obj, f"Replied on {bay}·{code} as /{last}." + (f" Turn: {now_turn}." if now_turn else ""))
+
+
+def _posted(obj, bay, code, word):
+    last = (obj["ticket"].get("thread") or [{}])[-1]
+    now_turn = obj["ticket"].get("turn_now")
+    return f"{word} on {bay}·{code} as /{last.get('code', '?')}." + (f" Turn: {now_turn}." if now_turn else "")
+
+
+def v_post(a):
+    bay, code = ref(a.ref)
+    body = {"text": text_arg(a.text, a.text_file, "text"), "kind": "progress" if a.progress else "reply"}
+    if a.to:
+        body["to"] = a.to
+    if a.turn:
+        body["turn"] = a.turn
+    obj = must(call(a, "POST", f"/api/tickets/{bay}/{code}/reply", body=body))
+    emit(a, obj, _posted(obj, bay, code, "Posted progress" if a.progress else "Posted"))
+
+
+def v_ask(a):
+    bay, code = ref(a.ref)
+    body = {"text": text_arg(a.text, a.text_file, "text"), "kind": "question"}
+    if a.to:
+        body["to"] = a.to
+    obj = must(call(a, "POST", f"/api/tickets/{bay}/{code}/reply", body=body))
+    emit(a, obj, _posted(obj, bay, code, "Asked"))
+
+
+def v_attach(a):
+    import base64
+    bay, code = ref(a.ref)
+    src = Path(a.file).expanduser()
+    if not src.is_file():
+        raise SystemExit(f"no file at {src}")
+    if src.stat().st_size > 8 * 1024 * 1024:
+        raise SystemExit("a screenshot can be up to 8 MB")
+    body = {"data": base64.b64encode(src.read_bytes()).decode("ascii")}
+    text = text_arg(a.text, a.text_file, "text") if (a.text or a.text_file) else ""
+    if text:
+        body["text"] = text
+    if a.to:
+        body["to"] = a.to
+    if a.on:
+        body["on"] = a.on
+    obj = must(call(a, "POST", f"/api/tickets/{bay}/{code}/attach", body=body))
+    if a.on:
+        emit(a, obj, f"Attached {src.name} to the first post of {bay}·{code}.")
+    else:
+        emit(a, obj, _posted(obj, bay, code, f"Attached {src.name}"))
+
+
+def v_feed(a):
+    q = {"limit": str(a.limit)}
+    if a.bay:
+        q["bay"] = a.bay.upper()
+    obj = must(call(a, "GET", "/api/feed", q))
+    lines = []
+    for p in obj["posts"]:
+        tag = "" if p["kind"] in ("reply", "request") else f" [{p['kind']}]"
+        first = (p["text"].split("\n", 1)[0] if p["text"] else "")[:90]
+        lines.append(f"{p['ref']}/{p['post']}  {p['by']} · {when(p['at'])}{tag}  {first}")
+    emit(a, obj, "\n".join(lines) or "No posts yet.")
+
+
+def _who(a):
+    return a.for_ or a.by or os.environ.get("REPREQ_BY", "") or "agent"
+
+
+def v_unread(a):
+    q = {"for": _who(a)}
+    if a.bay:
+        q["bay"] = a.bay.upper()
+    obj = must(call(a, "GET", "/api/unread", q))
+    lines = []
+    for item in obj["tickets"]:
+        lines.append(f"{item['ref']}  {item['lane']}  {item['headline']}")
+        for p in item["posts"]:
+            tag = "" if p["kind"] in ("reply", "request") else f" [{p['kind']}]"
+            lines.append(f"  /{p['post']} {p['by']} · {when(p['at'])}{tag}")
+            lines.extend("     " + ln for ln in p["text"].split("\n"))
+    head = f"{obj['count']} unread for {obj['for']}." if obj["count"] else f"Nothing unread for {obj['for']}."
+    emit(a, obj, head + ("\n" + "\n".join(lines) if lines else ""))
+
+
+def v_ack(a):
+    bay, code = ref(a.ref)
+    obj = must(call(a, "POST", f"/api/tickets/{bay}/{code}/ack", body={"for": _who(a), "no_focus": True}))
+    emit(a, obj, f"Acknowledged {bay}·{code} for {obj['for']}.")
 
 
 def v_edit(a):
@@ -369,8 +465,26 @@ def build() -> argparse.ArgumentParser:
     s.add_argument("--proof", action="append"); s.set_defaults(fn=v_file)
     s = sub.add_parser("reply", parents=[common]); s.add_argument("ref")
     g = s.add_mutually_exclusive_group(required=True); g.add_argument("--text"); g.add_argument("--text-file", metavar="PATH")
-    s.add_argument("--turn", choices=TURNS); s.set_defaults(fn=v_reply)
+    s.add_argument("--turn", choices=TURNS); s.add_argument("--to", help="post code this answers"); s.set_defaults(fn=v_reply)
     s = sub.add_parser("turn", parents=[common]); s.add_argument("ref"); s.add_argument("name", choices=TURNS); s.set_defaults(fn=v_turn)
+    s = sub.add_parser("post", parents=[common]); s.add_argument("ref")
+    g = s.add_mutually_exclusive_group(required=True); g.add_argument("--text"); g.add_argument("--text-file", metavar="PATH")
+    s.add_argument("--to", help="post code this answers, like b or /b (a is the request)")
+    s.add_argument("--progress", action="store_true", help="mark it as a progress note")
+    s.add_argument("--turn", choices=TURNS); s.set_defaults(fn=v_post)
+    s = sub.add_parser("ask", parents=[common]); s.add_argument("ref")
+    g = s.add_mutually_exclusive_group(required=True); g.add_argument("--text"); g.add_argument("--text-file", metavar="PATH")
+    s.add_argument("--to"); s.set_defaults(fn=v_ask)
+    s = sub.add_parser("attach", parents=[common]); s.add_argument("ref"); s.add_argument("--file", required=True, metavar="IMAGE")
+    s.add_argument("--text"); s.add_argument("--text-file", metavar="PATH"); s.add_argument("--to")
+    s.add_argument("--on", choices=("a",), help="put the screenshot on the first post instead of a new post")
+    s.set_defaults(fn=v_attach)
+    s = sub.add_parser("feed", parents=[common]); s.add_argument("--limit", type=int, default=60); s.add_argument("--bay")
+    s.set_defaults(fn=v_feed)
+    s = sub.add_parser("unread", parents=[common]); s.add_argument("--for", dest="for_", metavar="NAME"); s.add_argument("--bay")
+    s.set_defaults(fn=v_unread)
+    s = sub.add_parser("ack", parents=[common]); s.add_argument("ref"); s.add_argument("--for", dest="for_", metavar="NAME")
+    s.set_defaults(fn=v_ack)
     s = sub.add_parser("edit", parents=[common]); s.add_argument("ref")
     g = s.add_mutually_exclusive_group(); g.add_argument("--body"); g.add_argument("--body-file", metavar="PATH")
     s.add_argument("--kind", choices=KINDS); s.set_defaults(fn=v_edit)

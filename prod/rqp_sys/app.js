@@ -27,6 +27,10 @@
     addingBay: false,
     findQuery: "",
     cabAnnounced: null,
+    replyTo: null,      // {ref, to} when an inline reply to one post is open
+    drafts: {},         // ref -> {to: text}; "" is the reply box at the foot of the thread
+    laneSeen: {},       // ref -> lane last drawn, to show a lane move
+    moved: {},          // ref -> until-timestamp for the lane-move highlight
   };
 
   const LANE_NAME = {
@@ -134,8 +138,8 @@
       item = state.bayData.code;
     }
 
-    const replyBox = $("#replyForm textarea[name='text']");
-    if (replyBox && replyBox.value.trim()) {
+    const replyBox = [...document.querySelectorAll("form[data-reply-form] textarea")].find((ta) => ta.value.trim());
+    if (replyBox) {
       dirty = true;
       if (state.ticket) title = `${state.ticket.ref} (reply)`;
     }
@@ -466,6 +470,8 @@
     applyRailState();
     const d = state.desk;
     const isDesk = state.route && state.route.view === "desk";
+    const navFeed = $("#navFeed");
+    if (navFeed) navFeed.classList.toggle("is-active", !!(state.route && state.route.view === "feed"));
     const activeBay = state.route && state.route.view === "bay" ? state.route.bay : "";
 
     $("#navDesk").classList.toggle("is-active", !!isDesk);
@@ -674,33 +680,131 @@
     reportDriveDirty();
   }
 
-  /* ---------- Bay + Ticket View ---------- */
+  /* ---------- v0.2 message-board thread ---------- */
+  const POST_WORD = { progress: "Progress", question: "Question", shot: "Screenshot" };
+
+  function clockTime(ts) {
+    if (!ts) return "";
+    const d = new Date(ts * 1000);
+    if (isNaN(d)) return "";
+    const now = new Date();
+    const time = d.toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" });
+    if (d.toDateString() === now.toDateString()) return "today " + time;
+    const y = new Date(now); y.setDate(now.getDate() - 1);
+    if (d.toDateString() === y.toDateString()) return "yesterday " + time;
+    return d.toLocaleDateString(undefined, { month: "short", day: "numeric", year: d.getFullYear() === now.getFullYear() ? undefined : "numeric" }) + " · " + time;
+  }
+
+  function shotUrl(t, name) {
+    return "/api/media/" + encodeURIComponent(t.bay) + "/" + encodeURIComponent(t.code) + "/" + encodeURIComponent(name);
+  }
+
+  function shotsHtml(t, shots) {
+    if (!shots || !shots.length) return "";
+    return '<div class="bb-shots">' + shots.map((s) => '<a class="bb-shot" href="' + shotUrl(t, s) + '" target="_blank" rel="noopener"><img src="' + shotUrl(t, s) + '" alt="Screenshot on ' + esc(t.ref) + '" loading="lazy"/></a>').join("") + "</div>";
+  }
+
+  function avatar(by) {
+    const name = who(by);
+    const initial = name.trim().charAt(0).toUpperCase() || "?";
+    return '<span class="bb-avatar ' + (by === "owner" ? "is-owner" : "is-agent") + '" aria-hidden="true">' + esc(initial) + "</span>";
+  }
+
+  function replyFormHtml(t, to, inline) {
+    const draft = (state.drafts[t.ref] && state.drafts[t.ref][to]) || "";
+    const label = to === "" ? "Reply to the thread" : "Reply to /" + to;
+    return '<form class="bb-inline-form bb-reply-form ' + (inline ? "is-inline" : "is-foot") + '" data-reply-form ' + (inline ? "" : 'id="replyForm" ') + 'data-to="' + esc(to) + '" data-ref="' + esc(t.ref) + '">' +
+      '<label class="bb-field"><span>' + esc(label) + ' <em>as Owner</em></span>' +
+      '<textarea name="text" rows="3" placeholder="' + (to === "" ? "Write a reply…" : "Answer /" + esc(to) + "…") + '">' + esc(draft) + "</textarea></label>" +
+      '<div class="bb-form-foot"><div class="bb-form-btns">' +
+      '<button type="button" class="rw-btn is-quiet" data-reply-cancel="' + esc(to) + '">Cancel</button>' +
+      '<button type="submit" class="rw-cta-btn">' + icon("i-reply") + "Post reply</button></div></div></form>";
+  }
+
+  function postReplyButton(t, code) {
+    if (t.sealed) return "";
+    const open = state.replyTo && state.replyTo.ref === t.ref && state.replyTo.to === code;
+    return '<button type="button" class="bb-post-reply" data-reply-to="' + esc(code) + '" aria-expanded="' + (!!open) + '">' + icon("i-reply") + (open ? "Close" : "Reply") + "</button>";
+  }
+
+  function inlineReplyHtml(t, code) {
+    if (t.sealed || !state.replyTo || state.replyTo.ref !== t.ref || state.replyTo.to !== code) return "";
+    return replyFormHtml(t, code, true);
+  }
+
+  function quoteHtml(t, to) {
+    if (!to) return "";
+    let by = "", text = "";
+    if (to === "a") { by = t.added_by; text = splitBody(t.body)[0]; }
+    else {
+      const p = (t.thread || []).find((m) => m.code === to);
+      if (!p) return '<p class="bb-quote">In reply to /' + esc(to) + "</p>";
+      by = p.by; text = p.text;
+    }
+    const snip = String(text || "").split("\n")[0].slice(0, 110);
+    return '<a class="bb-quote" href="#post-' + esc(to) + '" data-jump="' + esc(to) + '">' + icon("i-reply") + "<span>In reply to <b>/" + esc(to) + "</b> · " + esc(who(by)) + "</span><q>" + esc(snip) + "</q></a>";
+  }
+
+  function renderThread(t) {
+    const [head, rest] = splitBody(t.body);
+    const proofHtml = t.proof && t.proof.length
+      ? '<ul class="bb-proof">' + t.proof.map((p) => {
+          const isCab = /\.(rosedoc|md|markdown)$/i.test(p);
+          return "<li>" + icon("i-clip") + (isCab ? '<button type="button" class="bb-proof-link" data-proof="' + esc(p) + '" data-tip="Show in sideCAB">' + esc(p) + "</button>" : esc(p)) + "</li>";
+        }).join("") + "</ul>"
+      : "";
+    const first = '<article class="bb-post is-first ' + (t.added_by === "owner" ? "is-owner" : "") + '" id="post-a" data-post="a">' +
+      avatar(t.added_by) +
+      '<div class="bb-post-main"><header class="bb-post-head">' +
+      '<span class="bb-post-by">' + esc(who(t.added_by)) + "</span>" +
+      '<span class="bb-post-kind-tag">started this ' + esc((KIND_WORD[t.kind] || t.kind).toLowerCase()) + "</span>" +
+      '<time class="bb-post-time">' + esc(clockTime(t.created)) + "</time>" +
+      '<span class="bb-post-code">/a</span>' +
+      (t.source ? '<span class="bb-post-via">via ' + esc(t.source) + "</span>" : "") +
+      "</header>" +
+      '<h2 class="bb-headline">' + inline(head || "(empty ticket)") + (t.seal ? '<span class="bb-stamp">' + esc(t.seal.note || "AGREED") + "</span>" : "") + "</h2>" +
+      (rest ? '<div class="bb-body">' + paragraphs(rest) + "</div>" : "") +
+      shotsHtml(t, t.first_shots) + proofHtml +
+      '<div class="bb-post-foot">' + postReplyButton(t, "a") + "</div>" +
+      inlineReplyHtml(t, "a") +
+      "</div></article>";
+
+    const posts = (t.thread || []).map((m) => {
+      if (m.kind === "lane") {
+        return '<div class="bb-lane-note" id="post-' + esc(m.code) + '" data-post="' + esc(m.code) + '">' +
+          icon("i-lane") + "<span><b>" + esc(who(m.by)) + '</b> moved this from <span class="bb-lane-chip is-' + esc(m.lane_from || "") + '">' + esc(LANE_NAME[m.lane_from] || m.lane_from || "?") + '</span> to <span class="bb-lane-chip is-' + esc(m.lane_to || "") + '">' + esc(LANE_NAME[m.lane_to] || m.lane_to || "?") + "</span></span>" +
+          "<time>" + esc(clockTime(m.at)) + "</time></div>";
+      }
+      const kind = m.kind || "reply";
+      const tag = POST_WORD[kind] ? '<span class="bb-post-tag is-' + esc(kind) + '">' + esc(POST_WORD[kind]) + "</span>" : "";
+      return '<article class="bb-post ' + (m.by === "owner" ? "is-owner" : "") + (kind === "question" ? " is-question" : "") + '" id="post-' + esc(m.code) + '" data-post="' + esc(m.code) + '">' +
+        avatar(m.by) +
+        '<div class="bb-post-main"><header class="bb-post-head">' +
+        '<span class="bb-post-by">' + esc(who(m.by)) + "</span>" + tag +
+        '<time class="bb-post-time">' + esc(clockTime(m.at)) + "</time>" +
+        '<span class="bb-post-code">/' + esc(m.code) + "</span></header>" +
+        quoteHtml(t, m.to) +
+        (m.text ? '<div class="bb-post-body">' + paragraphs(m.text) + "</div>" : "") +
+        shotsHtml(t, m.shots) +
+        '<div class="bb-post-foot">' + postReplyButton(t, m.code) + "</div>" +
+        inlineReplyHtml(t, m.code) +
+        "</div></article>";
+    }).join("");
+    const n = (t.thread || []).filter((m) => m.kind !== "lane").length;
+    return '<section class="bb-board" aria-label="Thread">' +
+      '<div class="bb-board-head"><span class="bb-label">Thread · ' + (n + 1) + (n === 0 ? " post" : " posts") + "</span></div>" +
+      first + posts +
+      (t.sealed || !state.replying ? "" : '<div class="bb-board-foot">' + replyFormHtml(t, "", false) + "</div>") +
+      "</section>";
+  }
+
+
   function renderTicketPane(t) {
     if (!t) {
       return `<div class="bb-empty"><h2>Pick a ticket</h2><p>Select a ticket from the bay list, or file a new one.</p></div>`;
     }
-    const [head, rest] = splitBody(t.body);
-    const sealedBy = t.seal ? `Sealed (${t.seal.note || "AGREED"}) by ${who(t.seal.by)} · ${ago(t.seal.at)}` : "";
     const kinds = (state.meta && state.meta.kinds) || ["IDA", "BUG", "CHG"];
-
-    const proofHtml = t.proof && t.proof.length
-      ? `<ul class="bb-proof">${t.proof.map((p) => {
-          const isCab = /\.(rosedoc|md|markdown)$/i.test(p);
-          return `<li>${icon("i-clip")}${isCab ? `<button type="button" class="bb-proof-link" data-proof="${esc(p)}" data-tip="Show in sideCAB">${esc(p)}</button>` : esc(p)}</li>`;
-        }).join("")}</ul>`
-      : "";
-
-    const threadHtml = (t.thread || []).map((m) => `
-      <article class="bb-slip ${m.by === "owner" ? "is-owner" : ""}">
-        <div class="bb-slip-head">
-          <span class="bb-slip-code">/${esc(m.code)}</span>
-          <span class="bb-slip-by">${esc(who(m.by))}</span>
-          <span>·</span>
-          <span>${esc(ago(m.at))}</span>
-        </div>
-        <div class="bb-slip-body">${paragraphs(m.text)}</div>
-      </article>
-    `).join("");
+    const sealedBy = t.seal ? `Sealed (${t.seal.note || "AGREED"}) by ${who(t.seal.by)} · ${ago(t.seal.at)}` : "";
 
     const editFormHtml = state.editing ? `
       <form class="bb-inline-form" id="editForm" style="margin-top:14px" data-bay="${esc(t.bay)}" data-code="${esc(t.code)}" data-etag="${esc(t.etag || "")}">
@@ -722,17 +826,19 @@
         </div>
       </form>` : "";
 
-    return `<article class="bb-paper">
+    const moved = state.moved[t.ref] && state.moved[t.ref] > Date.now();
+    return `<article class="bb-paper bb-thread-paper">
       <div class="bb-paper-bar">
         <div class="bb-paper-meta">
           <span class="bb-paper-ref">${esc(t.ref)}</span>
           <span class="bb-kind is-${esc(t.kind)}">${esc(KIND_WORD[t.kind] || t.kind)}</span>
-          <span class="bb-paper-lane">${esc(LANE_NAME[t.lane] || t.lane)}</span>
+          <span class="bb-paper-lane ${moved ? "is-moved" : ""}" data-lane="${esc(t.lane)}">${esc(LANE_NAME[t.lane] || t.lane)}</span>
+          ${moved ? `<span class="bb-moved-flag">moved</span>` : ""}
           ${t.priority && t.priority !== "Normal" ? `<span class="bb-pri is-${esc(t.priority)}">${esc(t.priority)}</span>` : ""}
           ${turnPill(t)}
         </div>
         <div class="bb-paper-acts">
-          ${!t.sealed ? `<button type="button" class="rw-ghost-btn" data-act="toggle-reply" aria-expanded="${state.replying}" aria-label="Reply" data-tip="Reply (r)">${icon("i-reply")}</button>` : ""}
+          ${!t.sealed ? `<button type="button" class="rw-ghost-btn" data-act="toggle-reply" aria-label="Reply" data-tip="Reply (r)">${icon("i-reply")}</button>` : ""}
           <button type="button" class="rw-ghost-btn" data-act="toggle-edit" aria-expanded="${state.editing}" aria-label="Edit ticket" data-tip="Edit ticket (e)">${icon("rw-ic-edit")}</button>
           <button type="button" class="rw-ghost-btn" data-act="lane" aria-label="Move lane" data-tip="Move lane">${icon("i-lane")}</button>
           <button type="button" class="rw-ghost-btn" data-act="priority" aria-label="Priority" data-tip="Priority">${icon("i-flag")}</button>
@@ -746,39 +852,13 @@
 
       ${editFormHtml}
 
-      <h2 class="bb-headline">${inline(head || "(empty ticket)")}${t.seal ? `<span class="bb-stamp">${esc(t.seal.note || "AGREED")}</span>` : ""}</h2>
-      ${rest ? `<div class="bb-body">${paragraphs(rest)}</div>` : ""}
-      ${proofHtml}
-      <p class="bb-byline">
-        <span>Filed by ${esc(who(t.added_by))}</span><span>·</span><span>${esc(ago(t.created))}</span>
-        ${t.source ? `<span>·</span><span>via ${esc(t.source)}</span>` : ""}
-      </p>
-
       ${t.seal
         ? `<div class="bb-sealnote"><span>${esc(sealedBy)}</span><button type="button" class="rw-btn is-quiet" data-act="reopen">${icon("i-unlock")}Reopen</button></div>`
         : t.lane === "closed"
           ? `<div class="bb-sealnote"><span>Agent work is done. Seal it when agreed.</span><button type="button" class="rw-cta-btn" data-act="seal">${icon("i-stamp")}Seal · agreed</button></div>`
           : ""}
 
-      <section class="bb-thread">
-        <div class="bb-thread-head">
-          <span class="bb-label">Thread${t.thread && t.thread.length ? ` · ${t.thread.length}` : ""}</span>
-          ${!t.sealed ? `<button type="button" class="rw-inline-toggle" data-act="toggle-reply" aria-expanded="${state.replying}">${icon("i-reply")}${state.replying ? "Close reply" : "Reply"}</button>` : ""}
-        </div>
-        ${threadHtml || '<p class="bb-hint">No replies yet.</p>'}
-        ${state.replying && !t.sealed ? `
-          <form class="bb-inline-form" id="replyForm" style="margin:6px 0 0">
-            <label class="bb-field"><span>Reply as Owner</span>
-              <textarea name="text" rows="4" required placeholder="Write your reply…"></textarea>
-            </label>
-            <div class="bb-form-foot">
-              <div class="bb-form-btns">
-                <button type="button" class="rw-btn is-quiet" data-act="toggle-reply">Cancel</button>
-                <button type="submit" class="rw-cta-btn">${icon("i-reply")}Post /${esc(nextReply(t))}</button>
-              </div>
-            </div>
-          </form>` : ""}
-      </section>
+      ${renderThread(t)}
     </article>`;
   }
 
@@ -811,7 +891,7 @@
     const listHtml = groups.length
       ? groups.map((g) => `<div class="bb-lane-group">
           <h3><span>${esc(g.title)}</span><span>${g.items.length}</span></h3>
-          ${g.items.map((t) => `<a class="bb-titem ${current && current.code === t.code ? "is-active" : ""}" href="#/bay/${esc(b.code)}/${esc(t.code)}" data-ctx-ticket="${esc(b.code)}/${esc(t.code)}">
+          ${g.items.map((t) => `<a class="bb-titem ${current && current.code === t.code ? "is-active" : ""} ${state.moved[`${b.code}·${t.code}`] > Date.now() ? "is-moved" : ""}" href="#/bay/${esc(b.code)}/${esc(t.code)}" data-ctx-ticket="${esc(b.code)}/${esc(t.code)}">
             <div class="bb-titem-top">
               <span class="bb-kind is-${esc(t.kind)}">${esc(t.kind)}</span>
               <span class="bb-trow-ref">${esc(t.ref)}</span>
@@ -828,6 +908,9 @@
       : `<div class="bb-empty"><h2>No tickets here</h2><p>File the first ticket in ${esc(b.name)}.</p></div>`;
 
     const previousEdit = captureEdit();
+    const focus = captureDrafts();
+    noteLaneMoves(tickets.map((t) => ({ ref: `${b.code}·${t.code}`, lane: t.lane })));
+    if (current) noteLaneMoves([current]);
     main.innerHTML = `
       <header class="bb-head">
         <div class="bb-head-title">
@@ -852,12 +935,98 @@
       newEdit._baseKind = current.kind;
     }
     restoreEdit(previousEdit);
+    restoreFocus(focus);
+    reportDriveDirty();
+  }
+
+  /* ---------- Front feed: latest posts across products ---------- */
+  async function renderFeed() {
+    setWindowTitle("Feed");
+    announceCabinet("");
+    state.ticket = null;
+    state.bayData = null;
+    state.desk = await api("/api/desk").catch(() => state.desk);
+    renderRail();
+    const f = await api("/api/feed?limit=80");
+    state.rev = f.rev || state.rev;
+    const posts = f.posts || [];
+    const rows = posts.map((p) => {
+      const go = `#/bay/${esc(p.bay)}/${esc(p.ticket)}`;
+      const kindWord = p.kind === "request" ? `New ${(KIND_WORD[p.kind_ticket] || "").toLowerCase()}` : (POST_WORD[p.kind] || "");
+      if (p.kind === "lane") {
+        return `<a class="bb-feed-item is-lane" href="${go}">${icon("i-lane")}<span><b>${esc(who(p.by))}</b> moved <b>${esc(p.ref)}</b> from ${esc(LANE_NAME[p.lane_from] || p.lane_from || "?")} to ${esc(LANE_NAME[p.lane_to] || p.lane_to || "?")}</span><time>${esc(clockTime(p.at))}</time></a>`;
+      }
+      const [head, rest] = p.kind === "request" ? splitBody(p.text) : ["", p.text];
+      const shots = (p.shots || []).length
+        ? `<div class="bb-shots is-small">${p.shots.map((sh) => `<img src="${shotUrl({ bay: p.bay, code: p.ticket, ref: p.ref }, sh)}" alt="Screenshot on ${esc(p.ref)}" loading="lazy"/>`).join("")}</div>` : "";
+      return `<a class="bb-feed-item ${p.by === "owner" ? "is-owner" : ""} ${p.kind === "question" ? "is-question" : ""}" href="${go}">
+        ${avatar(p.by)}
+        <div class="bb-feed-main">
+          <div class="bb-feed-meta">
+            <span class="bb-post-by">${esc(who(p.by))}</span>
+            ${kindWord ? `<span class="bb-post-tag is-${esc(p.kind)}">${esc(kindWord)}</span>` : ""}
+            <span>in</span><span class="bb-feed-ref">${esc(p.ref)}</span>
+            <span class="bb-feed-bay">${esc(p.bay_name || p.bay)}</span>
+            <span class="bb-lane-chip is-${esc(p.lane)}">${esc(LANE_SHORT[p.lane] || p.lane)}</span>
+            <time>${esc(clockTime(p.at))}</time>
+          </div>
+          <div class="bb-feed-title">${esc(p.headline || "(empty ticket)")}</div>
+          ${p.kind === "request"
+            ? (rest ? `<div class="bb-feed-text">${paragraphs(rest)}</div>` : "")
+            : `<div class="bb-feed-text">${p.to ? `<span class="bb-feed-to">↳ /${esc(p.to)}</span> ` : ""}${paragraphs(p.text)}</div>`}
+          ${shots}
+        </div>
+      </a>`;
+    }).join("");
+    main.innerHTML = `
+      <header class="bb-head">
+        <div class="bb-head-title">
+          <h1>Feed</h1>
+          <p class="bb-head-sub">The latest posts across every product, newest first.</p>
+        </div>
+      </header>
+      ${rows ? `<div class="bb-feed">${rows}</div>` : `<div class="bb-empty"><h2>No posts yet</h2><p>Posts show up here as tickets are filed and answered.</p></div>`}
+    `;
     reportDriveDirty();
   }
 
   /* ---------- Edit drafts and conflicting saves ---------- */
   function editBase(f) {
     return "/api/tickets/" + encodeURIComponent(f.dataset.bay) + "/" + encodeURIComponent(f.dataset.code);
+  }
+
+  function captureDrafts() {
+    document.querySelectorAll("form[data-reply-form]").forEach((f) => {
+      const ref = f.dataset.ref, to = f.dataset.to || "";
+      state.drafts[ref] = state.drafts[ref] || {};
+      state.drafts[ref][to] = f.text.value;
+    });
+    const a = document.activeElement;
+    if (a && a.matches && a.matches("form[data-reply-form] textarea, #editForm textarea")) {
+      const f = a.closest("form");
+      return { reply: f.matches("[data-reply-form]") ? { ref: f.dataset.ref, to: f.dataset.to || "" } : null,
+        edit: f.id === "editForm", start: a.selectionStart, end: a.selectionEnd };
+    }
+    return null;
+  }
+
+  function restoreFocus(focus) {
+    if (!focus) return;
+    let el = null;
+    if (focus.reply) el = document.querySelector(`form[data-reply-form][data-ref="${CSS.escape(focus.reply.ref)}"][data-to="${CSS.escape(focus.reply.to)}"] textarea`);
+    else if (focus.edit) el = $("#editForm textarea");
+    if (!el) return;
+    el.focus({ preventScroll: true });
+    try { el.setSelectionRange(focus.start, focus.end); } catch (_) { /* fine */ }
+  }
+
+  function noteLaneMoves(tickets) {
+    const now = Date.now();
+    for (const t of tickets || []) {
+      const was = state.laneSeen[t.ref];
+      if (was && was !== t.lane) state.moved[t.ref] = now + 12000;
+      state.laneSeen[t.ref] = t.lane;
+    }
   }
 
   function captureEdit() {
@@ -1038,6 +1207,7 @@
   function parseRoute() {
     const h = location.hash.replace(/^#\/?/, "");
     if (!h) return { view: "desk" };
+    if (h === "feed") return { view: "feed" };
     if (h.startsWith("find")) {
       const m = h.match(/^find(?:\?(.*))?$/);
       const q = m && m[1] ? new URLSearchParams(m[1]).get("q") || "" : state.findQuery || "";
@@ -1061,6 +1231,7 @@
       if (state.route.view === "desk") await renderDesk();
       else if (state.route.view === "bay") await renderBay(state.route.bay, state.route.ticket);
       else if (state.route.view === "find") await renderFind(state.route.q);
+      else if (state.route.view === "feed") await renderFeed();
     } catch (e) {
       fail(e);
     }
@@ -1183,7 +1354,7 @@
   function openTicketContextMenu(bay, code, pos) {
     openMenu(pos, [
       { label: "Open ticket", icon: "i-file", fn: () => { location.hash = `#/bay/${bay}/${code}`; } },
-      { label: "Reply", icon: "i-reply", kbd: "r", fn: () => { state.replying = true; location.hash = `#/bay/${bay}/${code}`; render(true); } },
+      { label: "Reply", icon: "i-reply", kbd: "r", fn: () => { state.replying = true; location.hash = `#/bay/${bay}/${code}`; render(true).then(focusFootReply); } },
       { label: "Edit ticket", icon: "rw-ic-edit", kbd: "e", fn: () => { state.editing = true; location.hash = `#/bay/${bay}/${code}`; render(true); } },
       { sep: true },
       { label: "Move lane…", icon: "i-lane", fn: () => ticketAction(bay, code, "lane", null) },
@@ -1199,6 +1370,7 @@
   /* ---------- Event Wiring ---------- */
   $("#railToggle").onclick = toggleRail;
   $("#navDesk").onclick = () => { location.hash = "#/"; };
+  if ($("#navFeed")) $("#navFeed").onclick = () => { location.hash = "#/feed"; };
   $("#navMyTurn").onclick = () => {
     state.myTurn = !state.myTurn;
     sessionStorage.setItem("rqp.myturn", state.myTurn ? "1" : "0");
@@ -1265,7 +1437,46 @@
     }
   });
 
+  function focusFootReply() {
+    const ta = main.querySelector("form[data-reply-form][data-to=''] textarea");
+    if (ta) { ta.focus(); ta.scrollIntoView({ block: "nearest" }); }
+  }
+
   main.addEventListener("click", (ev) => {
+    const rb = ev.target.closest("[data-reply-to]");
+    if (rb && state.ticket) {
+      captureDrafts();
+      const to = rb.dataset.replyTo;
+      const open = state.replyTo && state.replyTo.ref === state.ticket.ref && state.replyTo.to === to;
+      state.replyTo = open ? null : { ref: state.ticket.ref, to };
+      render(true).then(() => {
+        const ta = main.querySelector(`form[data-reply-form][data-to="${CSS.escape(to)}"] textarea`);
+        if (ta) ta.focus();
+      });
+      return;
+    }
+    const rc = ev.target.closest("[data-reply-cancel]");
+    if (rc) {
+      const to = rc.dataset.replyCancel;
+      const ref = rc.closest("form").dataset.ref;
+      if (state.drafts[ref]) state.drafts[ref][to] = "";
+      if (to) state.replyTo = null; else state.replying = false;
+      render(true);
+      return;
+    }
+    const jump = ev.target.closest("[data-jump]");
+    if (jump) {
+      ev.preventDefault();
+      const el = document.getElementById("post-" + jump.dataset.jump);
+      if (el) {
+        el.scrollIntoView({ block: "center", behavior: "smooth" });
+        el.classList.add("is-flash");
+        setTimeout(() => el.classList.remove("is-flash"), 1600);
+      }
+      return;
+    }
+    const feedGo = ev.target.closest("[data-feed-go]");
+    if (feedGo) { location.hash = feedGo.dataset.feedGo; return; }
     const turnBtn = ev.target.closest("[data-turn-set]");
     if (turnBtn) {
       ev.preventDefault();
@@ -1297,8 +1508,11 @@
       state.addingBay = false;
       render(true);
     } else if (act === "toggle-reply") {
+      captureDrafts();
       state.replying = !state.replying;
-      render(true).then(() => { const ta = $("#replyForm textarea"); if (ta) ta.focus(); });
+      render(true).then(() => { if (state.replying) focusFootReply(); });
+      return;
+      focusFootReply();
     } else if (act === "toggle-edit") {
       state.editing = !state.editing;
       render(true).then(() => { const ta = $("#editForm textarea"); if (ta) ta.focus(); });
@@ -1343,16 +1557,22 @@
         state.desk = await api("/api/desk");
         location.hash = `#/bay/${r.bay.code}`;
       } catch (e) { fail(e); }
-    } else if (f.id === "replyForm" && state.ticket) {
+    } else if (f.matches("[data-reply-form]") && state.ticket) {
       ev.preventDefault();
+      const to = f.dataset.to || "";
+      if (!f.text.value.trim()) { f.text.focus(); return; }
       try {
         await api(`/api/tickets/${encodeURIComponent(state.ticket.bay)}/${encodeURIComponent(state.ticket.code)}/reply`, {
           text: f.text.value,
-          expect: state.ticket.etag,
+          to,
         });
-        state.replying = false;
-        toast(`Replied on ${state.ticket.ref}`, "success");
+        if (state.drafts[f.dataset.ref]) state.drafts[f.dataset.ref][to] = "";
+        f.text.value = "";
+        if (to) state.replyTo = null; else state.replying = false;
+        toast(to ? `Replied to /${to} on ${state.ticket.ref}` : `Replied on ${state.ticket.ref}`, "success");
         await render(true);
+        const last = main.querySelector(".bb-post:last-of-type, .bb-lane-note:last-of-type");
+        if (last) last.scrollIntoView({ block: "nearest", behavior: "smooth" });
       } catch (e) { fail(e); }
     } else if (f.id === "editForm" && state.ticket) {
       ev.preventDefault();
@@ -1389,7 +1609,7 @@
     if (ev.key === "Escape") {
       if (!menuEl.hidden) { closeMenu(); return; }
       if (!$("#dialog").hidden) return;
-      if (state.replying && !driveDirtyState().dirty) { state.replying = false; render(true); return; }
+      if (state.replyTo && !driveDirtyState().dirty) { state.replyTo = null; render(true); return; }
       if (state.editing && !driveDirtyState().dirty) { state.editing = false; render(true); return; }
       if (state.filing && !driveDirtyState().dirty) { state.filing = false; render(true); return; }
       if (state.addingBay && !driveDirtyState().dirty) { state.addingBay = false; render(true); return; }
@@ -1411,8 +1631,9 @@
       render(true);
     } else if (ev.key === "r" && state.ticket && !state.ticket.sealed) {
       ev.preventDefault();
-      state.replying = !state.replying;
-      render(true).then(() => { const ta = $("#replyForm textarea"); if (ta) ta.focus(); });
+      captureDrafts();
+      state.replying = true;
+      render(true).then(focusFootReply);
     } else if (ev.key === "e" && state.ticket) {
       ev.preventDefault();
       state.editing = !state.editing;
@@ -1442,15 +1663,15 @@
       const v = await api(`/api/changes?since=${state.rev}`);
       if (v.changed) {
         state.rev = v.rev;
-        const busy = state.replying || state.editing || state.filing || state.addingBay || !$("#dialog").hidden;
+        const typing = driveDirtyState().dirty;
+        const busy = typing || state.filing || state.addingBay || !$("#dialog").hidden || !menuEl.hidden;
         if (state.follow && v.by && v.by !== "owner" && v.bay && !busy) {
           const want = `#/bay/${v.bay}${v.ticket ? "/" + v.ticket : ""}`;
           if (location.hash !== want) { location.hash = want; return; }
         }
-        if (!busy) {
-          state.desk = await api("/api/desk").catch(() => state.desk);
-          await render(true);
-        }
+        // Redraw even while she is typing: drafts, caret and scroll are kept across the redraw.
+        state.desk = await api("/api/desk").catch(() => state.desk);
+        await render(true);
       }
     } catch (_) { /* rom restarting; try again */ }
   }

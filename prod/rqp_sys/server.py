@@ -58,10 +58,11 @@ POCKET_FILES = {  # RQP_POCKET 20261130: the only files /pocket serves
 }
 PUBLIC_ICONS = frozenset(("icon-192.png", "icon-512.png", "apple-touch-icon.png", "favicon.svg"))
 
+SHOT_RE = re.compile(r"^/api/media/([A-Z]{2,4})/([A-Z]{1,5})/([a-f0-9]{16}\.(?:png|jpg|gif|webp))$")
 BAY_RE = re.compile(r"^/api/bays/([A-Z]{2,4})$")
 BAY_TICKETS_RE = re.compile(r"^/api/bays/([A-Z]{2,4})/tickets$")
 TICKET_RE = re.compile(r"^/api/tickets/([A-Z]{2,4})/([A-Z]{1,5})$")
-TICKET_ACT_RE = re.compile(r"^/api/tickets/([A-Z]{2,4})/([A-Z]{1,5})/(reply|edit|lane|priority|seal|reopen|trash|turn)$")
+TICKET_ACT_RE = re.compile(r"^/api/tickets/([A-Z]{2,4})/([A-Z]{1,5})/(reply|edit|lane|priority|seal|reopen|trash|turn|attach|ack)$")
 
 STORE: Store | None = None
 SECRET = ""
@@ -161,7 +162,8 @@ class Handler(SimpleHTTPRequestHandler):
 
     def _body(self) -> dict[str, Any]:
         try:
-            n = min(int(self.headers.get("Content-Length") or 0), 256 * 1024)
+            cap = 12 * 1024 * 1024 if urlparse(self.path).path.endswith("/attach") else 256 * 1024
+            n = min(int(self.headers.get("Content-Length") or 0), cap)
         except ValueError:
             n = 0
         if n <= 0:
@@ -281,6 +283,23 @@ class Handler(SimpleHTTPRequestHandler):
         url = urlparse(self.path)
         if viewer == "icon" or url.path == "/pocket" or url.path.startswith("/pocket/"):
             return self._pocket(url.path)
+        m = SHOT_RE.match(url.path)
+        if m:
+            assert STORE is not None
+            try:
+                path, mime = STORE.shot_path(*m.groups())
+                data = path.read_bytes()
+            except StoreError:
+                return self._json(404, {"ok": False, "error": "no such screenshot"})
+            self.send_response(200)
+            self.send_header("Content-Type", mime)
+            self.send_header("Content-Length", str(len(data)))
+            self.send_header("Cache-Control", "private, max-age=3600")
+            self.send_header("X-Content-Type-Options", "nosniff")
+            self.end_headers()
+            if self.command != "HEAD":
+                self.wfile.write(data)
+            return
         if not url.path.startswith("/api/"):
             return self._static(url.path)
         q = {k: v[0] for k, v in parse_qs(url.query).items()}
@@ -375,6 +394,14 @@ def route(store: Store, method: str, path: str, q: dict[str, str], body: dict[st
                 return 200, store.desk()
             if path == "/api/inbox":
                 return 200, store.inbox(q.get("lane", ""), q.get("bay", ""), q.get("turn", ""))
+            if path == "/api/feed":
+                try:
+                    limit = int(q.get("limit") or 60)
+                except ValueError:
+                    limit = 60
+                return 200, store.feed(limit, q.get("bay", ""))
+            if path == "/api/unread":
+                return 200, store.unread(q.get("for", ""), q.get("bay", ""))
             if path == "/api/find":
                 return 200, {"ok": True, "hits": store.find(q.get("q", ""), q.get("bay", ""))}
             if path in ("/api/changes", "/api/view"):
@@ -420,10 +447,21 @@ def route(store: Store, method: str, path: str, q: dict[str, str], body: dict[st
         m = TICKET_ACT_RE.match(path)
         if m:
             bay, code, act = m.groups()
+            if act == "ack":
+                return 200, store.ack(one_line(body.get("for")) or actor.label, bay, code)
+            if act == "attach":
+                import base64
+                try:
+                    data = base64.b64decode(str(body.get("data") or ""), validate=True)
+                except Exception:  # noqa: BLE001
+                    return 400, {"ok": False, "error": "the screenshot did not arrive intact; try again"}
+                t = store.attach(actor, bay, code, data, body.get("text", ""), body.get("to", ""), body.get("on", ""))
+                return 200, {"ok": True, "ticket": Store.public_ticket(t)}
             if act == "trash":
                 return 200, {"ok": True, **store.trash(actor, bay, code, expect)}
             if act == "reply":
-                t = store.reply(actor, bay, code, body.get("text", ""), expect, body.get("turn", ""))
+                t = store.reply(actor, bay, code, body.get("text", ""), expect, body.get("turn", ""),
+                                to=one_line(body.get("to"), 8), kind=one_line(body.get("kind"), 16) or "reply")
             elif act == "turn":
                 t = store.set_turn(actor, bay, code, body.get("to", ""), expect)
             elif act == "edit":

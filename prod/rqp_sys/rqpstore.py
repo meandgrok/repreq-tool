@@ -22,6 +22,8 @@ import datetime as dt
 import os
 import re
 import secrets
+import contextlib
+import hashlib
 import shutil
 import sys
 import threading
@@ -367,6 +369,69 @@ def create_exclusive(path: Path, text: str, eol: str = "\n") -> Sig:
     return sig_of(path) or (0, 0)
 
 
+# ---------- cross-process lock ----------
+# The window's server and every rqp.py --store call are separate processes, so the
+# in-process RLock alone cannot keep two writers apart. Each store has one lock file;
+# a writer holds it from its fresh read until its save lands.
+
+if os.name == "nt":
+    import msvcrt
+else:
+    import fcntl
+
+
+@contextlib.contextmanager
+def store_lock(root: Path, timeout: float = 20.0):
+    root.mkdir(parents=True, exist_ok=True)
+    fh = open(root / ".bb-write.lock", "a+b")
+    deadline = time.monotonic() + timeout
+    try:
+        while True:
+            try:
+                if os.name == "nt":
+                    fh.seek(0)
+                    msvcrt.locking(fh.fileno(), msvcrt.LK_NBLCK, 1)
+                else:
+                    fcntl.flock(fh.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+                break
+            except OSError:
+                if time.monotonic() > deadline:
+                    raise Conflict("bugBAY is busy with another write; try again")
+                time.sleep(0.02)
+        yield
+    finally:
+        try:
+            if os.name == "nt":
+                fh.seek(0)
+                msvcrt.locking(fh.fileno(), msvcrt.LK_UNLCK, 1)
+            else:
+                fcntl.flock(fh.fileno(), fcntl.LOCK_UN)
+        except OSError:
+            pass
+        fh.close()
+
+
+POST_KINDS = ("reply", "progress", "question", "shot", "lane")
+LANE_WORDS = {"discussion": "Talking", "paused": "Paused", "run": "Agent's turn",
+              "test": "Your turn · check it", "closed": "Your turn · seal it"}
+SHOT_EXT = {"png": "image/png", "jpg": "image/jpeg", "gif": "image/gif", "webp": "image/webp"}
+MAX_SHOT = 8 * 1024 * 1024
+SHOT_NAME_RE = re.compile(r"^[a-f0-9]{16}\.(png|jpg|gif|webp)$")
+READS_FILE = "reads.yaml"
+
+
+def sniff_image(data: bytes) -> str:
+    if data.startswith(b"\x89PNG\r\n\x1a\n"):
+        return "png"
+    if data.startswith(b"\xff\xd8\xff"):
+        return "jpg"
+    if data[:6] in (b"GIF87a", b"GIF89a"):
+        return "gif"
+    if data[:4] == b"RIFF" and data[8:12] == b"WEBP":
+        return "webp"
+    return ""
+
+
 # ---------- the store ----------
 
 class Store:
@@ -526,12 +591,31 @@ class Store:
             given = to_text(item.get("code")).strip().lower()
             rcode = given if re.fullmatch(r"[a-z]{1,4}", given) and given != "a" and given not in {r["code"] for r in thread} \
                 else reply_code(max([code_to_n(r["code"].upper()) - 2 for r in thread] + [i - 1]) + 1)
-            thread.append({
+            entry: dict[str, Any] = {
                 "code": rcode,
                 "by": one_line(item.get("by")) or "?",
                 "text": many_lines(item.get("text"), MAX_REPLY),
                 "at": to_epoch(item.get("at")),
-            })
+            }
+            kind = one_line(item.get("kind")).lower()
+            if kind in POST_KINDS and kind != "reply":
+                entry["kind"] = kind
+            to = to_text(item.get("to")).strip().lower().lstrip("/")
+            if re.fullmatch(r"[a-z]{1,4}", to):
+                entry["to"] = to
+            shots = [to_text(x).strip().lower() for x in (item.get("shots") if isinstance(item.get("shots"), list) else [])]
+            shots = [x for x in shots if SHOT_NAME_RE.fullmatch(x)]
+            if shots:
+                entry["shots"] = shots
+            if kind == "lane":
+                entry["lane_from"] = pick(item.get("lane_from"), LANES, "")
+                entry["lane_to"] = pick(item.get("lane_to"), LANES, "")
+            # Anything else someone put on a post is carried through saves untouched.
+            extra = {k: v for k, v in item.items()
+                     if k not in ("code", "by", "text", "at", "kind", "to", "shots", "lane_from", "lane_to")}
+            if extra:
+                entry["_extra"] = extra
+            thread.append(entry)
         proof = [one_line(p, 400) for p in (data.get("proof") if isinstance(data.get("proof"), list) else []) if one_line(p, 400)]
         body = many_lines(data.get("body"), MAX_BODY)
         return {
@@ -553,6 +637,9 @@ class Store:
             "created": to_epoch(data.get("created")),
             "updated": to_epoch(data.get("updated")),
             "thread": thread,
+            "first_shots": [x for x in (to_text(v).strip().lower() for v in
+                                        (data.get("first_shots") if isinstance(data.get("first_shots"), list) else []))
+                            if SHOT_NAME_RE.fullmatch(x)],
             "etag": etag_of(sig),
             "_path": path, "_sig": sig, "_eol": eol,
         }
@@ -614,8 +701,26 @@ class Store:
             body["source"] = t["source"]
         body["created"] = to_stamp(t.get("created"))
         body["updated"] = to_stamp(t.get("updated"))
-        body["thread"] = [{"code": _Q(r["code"]), "by": r["by"], "text": _text(r["text"]), "at": to_stamp(r["at"])}
-                          for r in t.get("thread") or []]
+        if t.get("first_shots"):
+            body["first_shots"] = list(t["first_shots"])
+        thread_out = []
+        for r in t.get("thread") or []:
+            item: dict[str, Any] = {"code": _Q(r["code"]), "by": r["by"], "text": _text(r["text"]),
+                                    "at": to_stamp(r["at"])}
+            if r.get("kind"):
+                item["kind"] = r["kind"]
+            if r.get("to"):
+                item["to"] = _Q(r["to"])
+            if r.get("shots"):
+                item["shots"] = list(r["shots"])
+            if r.get("kind") == "lane":
+                item["lane_from"] = r.get("lane_from") or ""
+                item["lane_to"] = r.get("lane_to") or ""
+            for k, v in (r.get("_extra") or {}).items():
+                if k not in item:
+                    item[k] = v
+            thread_out.append(item)
+        body["thread"] = thread_out
         for k, v in (raw or {}).items():
             if k not in body and k not in TICKET_KEYS:
                 body[k] = v
@@ -767,7 +872,7 @@ class Store:
 
     def _change(self, actor: Actor, bay: str, code: str, fn, expect_etag: str = "",
                 bump: bool = True) -> dict[str, Any]:
-        with self.lock:
+        with self.lock, store_lock(self.root):
             row, t = self.find_ticket(bay, code)
             fn(t)
             if bump:
@@ -776,10 +881,28 @@ class Store:
             self.touch(row["code"], t["code"], actor.label, actor.focus)
             return self.find_ticket(row["code"], t["code"])[1]
 
+    @staticmethod
+    def _next_post_code(t: dict[str, Any]) -> str:
+        return reply_code(max([code_to_n(r["code"].upper()) - 2 for r in t["thread"]] + [-1]) + 1)
+
+    @staticmethod
+    def _check_to(t: dict[str, Any], to: str) -> str:
+        to = one_line(to).lower().lstrip("/")
+        if not to:
+            return ""
+        if to == "a" or any(r["code"] == to for r in t["thread"]):
+            return to
+        raise Invalid(f"{t['ref']} has no post /{to} to reply to")
+
     def reply(self, actor: Actor, bay: str, code: str, text: str, expect_etag: str = "",
-              turn: str = "") -> dict[str, Any]:
+              turn: str = "", to: str = "", kind: str = "reply", shots: list[str] | None = None) -> dict[str, Any]:
+        """Append a post. Posts only ever add, so a reply written against an older view is
+        still appended on top of whatever landed meanwhile (both writes survive)."""
         text = many_lines(text, MAX_REPLY)
-        if not text:
+        kind = one_line(kind).lower() or "reply"
+        if kind not in ("reply", "progress", "question", "shot"):
+            raise Invalid("a post is a reply, progress, question or shot")
+        if not text and not shots:
             raise Invalid("a reply needs text")
         want = norm_turn(turn) if turn else ""
         if turn and not want:
@@ -788,8 +911,17 @@ class Store:
         def fn(t: dict[str, Any]) -> None:
             if t["sealed"]:
                 raise Refused(f"{t['ref']} is sealed; it has to be reopened before anyone replies")
-            nxt = max([code_to_n(r["code"].upper()) - 2 for r in t["thread"]] + [-1]) + 1
-            t["thread"].append({"code": reply_code(nxt), "by": actor.label, "text": text, "at": now()})
+            entry: dict[str, Any] = {"code": self._next_post_code(t), "by": actor.label, "text": text, "at": now()}
+            if kind != "reply":
+                entry["kind"] = kind
+            target = self._check_to(t, to)
+            if target:
+                entry["to"] = target
+            if shots:
+                entry["shots"] = list(shots)
+            t["thread"].append(entry)
+            if kind == "question" and not want and actor.role != "owner":
+                t["turn"] = "owner"
             # RQP·S: --turn wins. Otherwise only a Talking ticket changes hands: an agent's note passes it to
             # Owner, hers passes it to dev. QA's note leaves it for QA to set (pass or fail isn't readable).
             if want:
@@ -799,7 +931,7 @@ class Store:
                     t["turn"] = "dev"
                 elif actor.role == "agent":
                     t["turn"] = "owner"
-        return self._change(actor, bay, code, fn, expect_etag)
+        return self._change(actor, bay, code, fn, "")
 
     def set_turn(self, actor: Actor, bay: str, code: str, turn: str, expect_etag: str = "",
                  bump: bool = True) -> dict[str, Any]:
@@ -840,6 +972,8 @@ class Store:
         if not lane:
             raise Invalid(f"lane is one of {', '.join(LANES)}")
 
+        expect_etag = ""  # a lane move is recorded as its own post; apply it to the fresh ticket
+
         def fn(t: dict[str, Any]) -> None:
             if t["lane"] == lane:
                 return
@@ -849,7 +983,11 @@ class Store:
             # RQP·S: shipped work goes to QA next. Any other move drops the old turn, so the new lane's own
             # reading applies (test/closed: Owner, run: dev) instead of a stale hand-over.
             t["turn"] = "qa" if (t["lane"] == "run" and lane == "test") else ""
+            was = t["lane"]
             t["lane"] = lane
+            t["thread"].append({"code": self._next_post_code(t), "by": actor.label, "kind": "lane",
+                                "text": f"Moved from {LANE_WORDS.get(was, was)} to {LANE_WORDS.get(lane, lane)}",
+                                "at": now(), "lane_from": was, "lane_to": lane})
         return self._change(actor, bay, code, fn, expect_etag)
 
     def set_priority(self, actor: Actor, bay: str, code: str, level: str, expect_etag: str = "") -> dict[str, Any]:
@@ -893,7 +1031,7 @@ class Store:
 
     def trash(self, actor: Actor, bay: str, code: str, expect_etag: str = "") -> dict[str, Any]:
         need_owner(actor, "Trashing a ticket")
-        with self.lock:
+        with self.lock, store_lock(self.root):
             row, t = self.find_ticket(bay, code)
             if expect_etag and expect_etag != t["etag"]:
                 raise Conflict(f"{t['ref']} changed since you opened it")
@@ -916,7 +1054,7 @@ class Store:
     @staticmethod
     def public_ticket(t: dict[str, Any], full: bool = True) -> dict[str, Any]:
         out = {k: v for k, v in t.items() if not k.startswith("_")}
-        out["replies"] = len(t.get("thread") or [])
+        out["replies"] = sum(1 for r in t.get("thread") or [] if r.get("kind") != "lane")
         out["turn_now"] = turn_of(t)
         out["last_by"] = (t["thread"][-1]["by"] if t.get("thread") else t.get("added_by")) or ""
         if not full:
@@ -1007,6 +1145,146 @@ class Store:
                     hits.append((score, t))
         hits.sort(key=lambda h: (-h[0], h[1]["ref"]))
         return [self.public_ticket(t, full=False) | {"score": s} for s, t in hits[:limit]]
+
+
+    # ---- v0.2 threads: screenshots, feed, unread ----
+
+    def media_dir(self, row: dict[str, Any], code: str) -> Path:
+        return row["_dir"] / "_media" / code
+
+    def _store_shot(self, row: dict[str, Any], code: str, data: bytes) -> str:
+        if not data:
+            raise Invalid("the screenshot file is empty")
+        if len(data) > MAX_SHOT:
+            raise Invalid("a screenshot can be up to 8 MB")
+        ext = sniff_image(data)
+        if not ext:
+            raise Invalid("a screenshot must be a PNG, JPEG, GIF or WebP image")
+        name = hashlib.sha256(data).hexdigest()[:16] + "." + ext
+        folder = self.media_dir(row, code)
+        folder.mkdir(parents=True, exist_ok=True)
+        path = folder / name
+        if not path.exists():
+            write_atomic(path, "")  # placeholder replaced below with raw bytes
+            tmp = _write_tmp(path, "", "\n")
+            tmp.write_bytes(data)
+            os.replace(tmp, path)
+        return name
+
+    def attach(self, actor: Actor, bay: str, code: str, data: bytes, text: str = "", to: str = "",
+               on: str = "") -> dict[str, Any]:
+        """Put a screenshot on the thread. on='a' adds it to the first post (the request);
+        otherwise it becomes a new post, optionally answering post 'to'."""
+        text = many_lines(text, MAX_REPLY)
+        on = one_line(on).lower().lstrip("/")
+        with self.lock, store_lock(self.root):
+            row, t = self.find_ticket(bay, code)
+            if t["sealed"]:
+                raise Refused(f"{t['ref']} is sealed; it has to be reopened before anyone posts")
+            if on and on != "a":
+                raise Invalid("on can only be 'a' (the first post); use --to to answer another post")
+            if not on:
+                self._check_to(t, to)
+            name = self._store_shot(row, t["code"], data)
+            if on == "a":
+                shots = list(t.get("first_shots") or [])
+                if name not in shots:
+                    shots.append(name)
+                t["first_shots"] = shots
+            else:
+                entry: dict[str, Any] = {"code": self._next_post_code(t), "by": actor.label,
+                                         "text": text or "Screenshot", "at": now(), "kind": "shot",
+                                         "shots": [name]}
+                target = self._check_to(t, to)
+                if target:
+                    entry["to"] = target
+                t["thread"].append(entry)
+            t["updated"] = now()
+            self.save_ticket(t, "")
+            self.touch(row["code"], t["code"], actor.label, actor.focus)
+            return self.find_ticket(row["code"], t["code"])[1]
+
+    def shot_path(self, bay: str, code: str, name: str) -> tuple[Path, str]:
+        name = one_line(name).lower()
+        if not SHOT_NAME_RE.fullmatch(name):
+            raise NotFound("no such screenshot")
+        row, t = self.find_ticket(bay, code)
+        path = self.media_dir(row, t["code"]) / name
+        if not path.is_file():
+            raise NotFound("no such screenshot")
+        return path, SHOT_EXT[name.rsplit(".", 1)[1]]
+
+    @staticmethod
+    def posts_of(t: dict[str, Any], bay_name: str = "") -> list[dict[str, Any]]:
+        """The thread as posts: /a is the request, then every post in order."""
+        base = {"bay": t["bay"], "bay_name": bay_name, "ticket": t["code"], "ref": t["ref"],
+                "headline": t["headline"], "lane": t["lane"], "kind_ticket": t["kind"], "sealed": t["sealed"]}
+        first = dict(base, post="a", by=t.get("added_by") or "?", text=t.get("body") or "", at=t.get("created") or 0,
+                     kind="request", shots=list(t.get("first_shots") or []))
+        out = [first]
+        for r in t.get("thread") or []:
+            out.append(dict(base, post=r["code"], by=r["by"], text=r["text"], at=r["at"],
+                            kind=r.get("kind") or "reply", to=r.get("to") or "", shots=list(r.get("shots") or []),
+                            **({"lane_from": r.get("lane_from"), "lane_to": r.get("lane_to")} if r.get("kind") == "lane" else {})))
+        return out
+
+    def feed(self, limit: int = 60, bay: str = "") -> dict[str, Any]:
+        rows, warnings = self.load_all()
+        posts: list[dict[str, Any]] = []
+        for row in rows:
+            if bay and row["code"] != bay.upper():
+                continue
+            for t in row["tickets"]:
+                posts.extend(self.posts_of(t, row["name"]))
+        posts.sort(key=lambda p: (-p["at"], p["ref"], p["post"]))
+        return {"ok": True, "posts": posts[:max(1, min(limit, 300))], "warnings": warnings, "rev": self.read_view()["rev"]}
+
+    # ---- unread replies, per agent ----
+
+    def _reads_path(self) -> Path:
+        return self.root / READS_FILE
+
+    def _read_reads(self) -> dict[str, Any]:
+        try:
+            return parse_yaml(read_file(self._reads_path())[0]) if self._reads_path().is_file() else {}
+        except Exception:  # noqa: BLE001 - a broken reads file only means "nothing acknowledged yet"
+            return {}
+
+    @staticmethod
+    def _reader(who: str) -> str:
+        return one_line(who).lower() or "agent"
+
+    def unread(self, who: str, bay: str = "") -> dict[str, Any]:
+        """Posts by someone other than this agent, newer than what it last acknowledged on that ticket."""
+        me = self._reader(who)
+        seen = self._read_reads().get(me) or {}
+        rows, _ = self.load_all()
+        items = []
+        for row in rows:
+            if bay and row["code"] != bay.upper():
+                continue
+            for t in row["tickets"]:
+                mark = to_epoch(seen.get(t["ref"])) if isinstance(seen, dict) else 0
+                fresh = [p for p in self.posts_of(t, row["name"])
+                         if p["at"] > mark and p["by"].lower() != me and p["kind"] != "lane"]
+                if fresh:
+                    items.append({"ref": t["ref"], "headline": t["headline"], "lane": t["lane"],
+                                  "turn_now": turn_of(t), "sealed": t["sealed"], "posts": fresh})
+        items.sort(key=lambda i: -max(p["at"] for p in i["posts"]))
+        return {"ok": True, "for": me, "tickets": items, "count": sum(len(i["posts"]) for i in items)}
+
+    def ack(self, who: str, bay: str, code: str) -> dict[str, Any]:
+        me = self._reader(who)
+        with self.lock, store_lock(self.root):
+            row, t = self.find_ticket(bay, code)
+            data = self._read_reads()
+            agents = {k: v for k, v in data.items() if isinstance(v, dict)}
+            mine = dict(agents.get(me) or {})
+            latest = max([p["at"] for p in self.posts_of(t)] + [now()])
+            mine[t["ref"]] = to_stamp(latest)
+            agents[me] = mine
+            write_atomic(self._reads_path(), dump(agents))
+        return {"ok": True, "for": me, "ref": t["ref"], "acked_through": to_stamp(latest)}
 
 
 LANE_LAW = {

@@ -193,8 +193,11 @@ class SafeWrites(Scratch):
         old = self.st.find_ticket("CHI", "A")[1]["etag"]
         time.sleep(0.01)
         self.st.reply(AGENT, "CHI", "A", "FAKE newer")
-        with self.assertRaises(Conflict):
-            self.st.reply(AGENT, "CHI", "A", "FAKE from a stale page", expect_etag=old)
+        # v0.2: a reply only adds a post, so one written from a stale page is still kept,
+        # on top of the newer reply. Neither side is lost.
+        self.st.reply(AGENT, "CHI", "A", "FAKE from a stale page", expect_etag=old)
+        texts = [r["text"] for r in self.st.find_ticket("CHI", "A")[1]["thread"]]
+        self.assertEqual(texts, ["FAKE newer", "FAKE from a stale page"])
 
     def test_broken_file_skipped_and_untouched(self):
         self.file()
@@ -549,6 +552,10 @@ class Http(Scratch):
         time.sleep(0.01)
         self.req("POST", "/api/tickets/CHI/A/reply", {"text": "FAKE newer"})
         code, obj = self.req("POST", "/api/tickets/CHI/A/reply", {"text": "FAKE stale", "expect": etag})
+        self.assertEqual(code, 200)  # v0.2: replies append, so both survive
+        self.assertEqual([r["text"] for r in obj["ticket"]["thread"]], ["FAKE newer", "FAKE stale"])
+        # edits still refuse a stale page
+        code, obj = self.req("POST", "/api/tickets/CHI/A/edit", {"body": "FAKE stale edit", "expect": etag})
         self.assertEqual(code, 409)
 
     def test_changes(self):
