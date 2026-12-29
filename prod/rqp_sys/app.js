@@ -165,7 +165,8 @@
     if (bayForm) {
       const cVal = bayForm.code ? bayForm.code.value.trim() : "";
       const nVal = bayForm.name ? bayForm.name.value.trim() : "";
-      if (cVal || nVal) {
+      const producerVal = bayForm.producer ? bayForm.producer.value.trim() : "";
+      if (cVal || nVal || producerVal) {
         dirty = true;
         title = "New bay";
         item = cVal;
@@ -213,6 +214,15 @@
       st = { dirty: true, title: state.ticket ? state.ticket.ref : "bugBAY", item: "" };
     }
     de.post("dirty-state", { query_id: d.query_id, dirty: st.dirty, title: st.title, item: st.item });
+  });
+
+  window.addEventListener("beforeunload", (e) => {
+    let dirty = true;
+    try { dirty = driveDirtyState().dirty; } catch (_) { /* warn rather than lose work */ }
+    if (!dirty) return;
+    e.preventDefault();
+    e.returnValue = "";
+    return "";
   });
 
   /* ---------- sideCAB Selection Broadcast ---------- */
@@ -1154,6 +1164,8 @@
           proof,
         });
         state.filing = false;
+        f.reset();
+        reportDriveDirty();
         toast(`Filed ${r.ticket.ref}`, "success");
         state.desk = await api("/api/desk");
         location.hash = `#/bay/${r.ticket.bay}/${r.ticket.code}`;
@@ -1167,6 +1179,8 @@
           producer: f.producer.value.trim(),
         });
         state.addingBay = false;
+        f.reset();
+        reportDriveDirty();
         toast(`Created bay ${r.bay.code}`, "success");
         state.desk = await api("/api/desk");
         location.hash = `#/bay/${r.bay.code}`;
