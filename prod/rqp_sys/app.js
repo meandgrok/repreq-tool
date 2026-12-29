@@ -585,7 +585,7 @@
   }
 
   /* ---------- Desk View ---------- */
-  function renderTile(dotCls, name, law, items, emptyText) {
+  function renderTile(dotCls, name, law, items, emptyText, count) {
     const shown = state.myTurn ? items.filter((t) => t.turn_now === "owner") : items;
     const rows = shown.length
       ? shown.map((t) => `<a class="bb-trow" href="#/bay/${esc(t.bay)}/${esc(t.code)}" data-ctx-ticket="${esc(t.bay)}/${esc(t.code)}">
@@ -598,7 +598,7 @@
     return `<section class="bb-tile">
       <div class="bb-tile-head">
         <span class="bb-tile-title"><i class="rw-dot ${dotCls}"></i>${esc(name)}</span>
-        <span class="bb-tile-count">${shown.length}</span>
+        <span class="bb-tile-count">${count ?? shown.length}</span>
       </div>
       <p class="bb-tile-law">${esc(law)}</p>
       <div class="bb-tile-list">${rows}</div>
@@ -633,6 +633,7 @@
     renderRail();
 
     const tiles = d.tiles || { your_turn: [], agents_turn: [], talking: [], paused: 0 };
+    const pausedCount = Array.isArray(tiles.paused) ? tiles.paused.length : (typeof tiles.paused === "number" ? tiles.paused : 0);
     const activeBays = (d.bays || []).filter((b) => b.status === "active" || b.status === "on_hold");
     const shelfBays = (d.bays || []).filter((b) => b.status !== "active" && b.status !== "on_hold");
 
@@ -653,7 +654,7 @@
         ${renderTile("is-you", "Your turn", "Check shipped work or seal agreed tickets", tiles.your_turn || [], "Nothing waiting on you.")}
         ${renderTile("is-agent", "Agent's turn", "Approved to build; moves to Check when shipped", tiles.agents_turn || [], "No tickets in run.")}
         ${renderTile("is-talk", "Talking", "Talk it through first; nobody builds yet", tiles.talking || [], "No open discussions.")}
-        ${renderTile("is-hold", "Paused", "On hold until resumed", Array.isArray(tiles.paused) ? tiles.paused : [], (typeof tiles.paused === "number" && tiles.paused > 0) ? `${tiles.paused} paused ${tiles.paused === 1 ? "ticket" : "tickets"} across bays.` : "Nothing paused.")}
+        ${renderTile("is-hold", "Paused", "On hold until resumed", Array.isArray(tiles.paused) ? tiles.paused : [], pausedCount > 0 ? `${pausedCount} paused ${pausedCount === 1 ? "ticket" : "tickets"} across bays.` : "Nothing paused.", pausedCount)}
       </div>
       <h2 class="bb-section-title">Product bays</h2>
       ${activeBays.length

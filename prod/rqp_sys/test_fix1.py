@@ -292,6 +292,28 @@ class BrowserDraftsAndConflicts(GuardAndOwnership):
         self.assertEqual(self.ticket()["body"], "Owner draft")
 
 
+    def test_browser_paused_tile_matches_description(self):
+        p = self.ctx.new_page()
+        own = Actor(name="owner", owner=True)
+
+        def check(count):
+            p.goto(f"{self.origin}/?check={count}#/")
+            p.reload()
+            p.wait_for_selector(".bb-tiles")
+            tile = p.locator(".bb-tile").filter(has=p.locator(".is-hold"))
+            self.assertEqual(tile.locator(".bb-tile-count").inner_text(), str(count))
+            expected = ("Nothing paused." if count == 0 else
+                        f"{count} paused {'ticket' if count == 1 else 'tickets'} across bays.")
+            self.assertEqual(tile.locator(".bb-tile-empty").inner_text(), expected)
+
+        check(0)
+        self.st.move_lane(own, "CHI", "A", "paused")
+        check(1)
+        self.st.add_bay(own, "TEA", "Sample Tea")
+        self.st.file_ticket(own, "TEA", "Second paused ticket", "IDA")
+        self.st.move_lane(own, "TEA", "A", "paused")
+        check(2)
+
 # Don't rerun the HTTP tests inside the browser class.
 for _name in dir(GuardAndOwnership):
     if _name.startswith("test_"):
