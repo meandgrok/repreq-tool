@@ -880,6 +880,10 @@
     setWindowTitle(current ? current.ref : b.name);
     announceCabinet("");
 
+    // Detect lane moves before drawing either the list or the ticket header.
+    noteLaneMoves(tickets.map((t) => ({ ref: `${b.code}·${t.code}`, lane: t.lane })));
+    if (current) noteLaneMoves([current]);
+
     const groups = [];
     for (const lane of LANE_ORDER) {
       const list = shown.filter((t) => !t.sealed && t.lane === lane);
@@ -909,8 +913,16 @@
 
     const previousEdit = captureEdit();
     const focus = captureDrafts();
-    noteLaneMoves(tickets.map((t) => ({ ref: `${b.code}·${t.code}`, lane: t.lane })));
-    if (current) noteLaneMoves([current]);
+    // Use the latest positions: she may have scrolled while the ticket was loading.
+    if (main.querySelector(".bb-bay-layout")) {
+      bayScroll = {
+        top: main.scrollTop,
+        nested: [".bb-tlist", ".bb-ticket-col"].flatMap((selector) => {
+          const el = main.querySelector(selector);
+          return el ? [{ selector, top: el.scrollTop, left: el.scrollLeft }] : [];
+        }),
+      };
+    }
     main.innerHTML = `
       <header class="bb-head">
         <div class="bb-head-title">
@@ -1001,30 +1013,64 @@
       state.drafts[ref] = state.drafts[ref] || {};
       state.drafts[ref][to] = f.text.value;
     });
+    const texts = [...document.querySelectorAll("form[data-reply-form] textarea")].map((ta) => ({
+      ref: ta.form.dataset.ref, to: ta.form.dataset.to || "", top: ta.scrollTop, left: ta.scrollLeft,
+    }));
     const a = document.activeElement;
+    let focus = null;
     if (a && a.matches && a.matches("form[data-reply-form] textarea, #editForm textarea")) {
       const f = a.closest("form");
-      return { reply: f.matches("[data-reply-form]") ? { ref: f.dataset.ref, to: f.dataset.to || "" } : null,
-        edit: f.id === "editForm", start: a.selectionStart, end: a.selectionEnd };
+      focus = { reply: f.matches("[data-reply-form]") ? { ref: f.dataset.ref, to: f.dataset.to || "" } : null,
+        edit: f.id === "editForm", start: a.selectionStart, end: a.selectionEnd,
+        direction: a.selectionDirection, top: a.scrollTop, left: a.scrollLeft,
+        viewportTop: a.getBoundingClientRect().top };
     }
-    return null;
+    return { focus, texts };
   }
 
-  function restoreFocus(focus) {
+  function replyTextarea(ref, to) {
+    return document.querySelector(`form[data-reply-form][data-ref="${CSS.escape(ref)}"][data-to="${CSS.escape(to)}"] textarea`);
+  }
+
+  function restoreFocus(saved) {
+    if (!saved) return;
+    for (const d of saved.texts) {
+      const ta = replyTextarea(d.ref, d.to);
+      if (ta) { ta.scrollTop = d.top; ta.scrollLeft = d.left; }
+    }
+    const focus = saved.focus;
     if (!focus) return;
     let el = null;
-    if (focus.reply) el = document.querySelector(`form[data-reply-form][data-ref="${CSS.escape(focus.reply.ref)}"][data-to="${CSS.escape(focus.reply.to)}"] textarea`);
+    if (focus.reply) el = replyTextarea(focus.reply.ref, focus.reply.to);
     else if (focus.edit) el = $("#editForm textarea");
     if (!el) return;
     el.focus({ preventScroll: true });
-    try { el.setSelectionRange(focus.start, focus.end); } catch (_) { /* fine */ }
+    try { el.setSelectionRange(focus.start, focus.end, focus.direction); } catch (_) { /* fine */ }
+    pendingAnchor = { el, top: focus.viewportTop, innerTop: focus.top, innerLeft: focus.left };
+    el.scrollTop = focus.top;
+    el.scrollLeft = focus.left;
   }
 
   function noteLaneMoves(tickets) {
     const now = Date.now();
     for (const t of tickets || []) {
       const was = state.laneSeen[t.ref];
-      if (was && was !== t.lane) state.moved[t.ref] = now + 12000;
+      if (was && was !== t.lane) {
+        const until = now + 12000;
+        state.moved[t.ref] = until;
+        // Clear the highlight without redrawing, so it never interrupts a reply.
+        setTimeout(() => {
+          if (state.moved[t.ref] !== until) return;
+          delete state.moved[t.ref];
+          for (const item of main.querySelectorAll(".bb-titem.is-moved")) {
+            if (item.dataset.ctxTicket.replace("/", "·") === t.ref) item.classList.remove("is-moved");
+          }
+          if (state.ticket && state.ticket.ref === t.ref) {
+            main.querySelectorAll(".bb-paper-lane.is-moved").forEach((el) => el.classList.remove("is-moved"));
+            main.querySelectorAll(".bb-moved-flag").forEach((el) => el.remove());
+          }
+        }, 12000);
+      }
       state.laneSeen[t.ref] = t.lane;
     }
   }
@@ -1218,8 +1264,13 @@
     return { view: "desk" };
   }
 
+  let pendingAnchor = null;
+  let bayScroll = null;
+
   async function render(keepScroll = false) {
     const scrollTop = keepScroll ? main.scrollTop : 0;
+    pendingAnchor = null;
+    bayScroll = null;
     const prevRef = state.ticket ? state.ticket.ref : "";
     state.route = parseRoute();
     const nextRef = state.route.view === "bay" && state.route.ticket ? `${state.route.bay}·${state.route.ticket}` : "";
@@ -1235,7 +1286,28 @@
     } catch (e) {
       fail(e);
     }
-    if (keepScroll) main.scrollTop = scrollTop;
+    if (keepScroll) {
+      main.scrollTop = bayScroll ? bayScroll.top : scrollTop;
+      if (bayScroll) {
+        for (const d of bayScroll.nested) {
+          const el = main.querySelector(d.selector);
+          if (el) { el.scrollTop = d.top; el.scrollLeft = d.left; }
+        }
+      }
+      if (pendingAnchor && pendingAnchor.el.isConnected) {
+        const { el, top, innerTop, innerLeft } = pendingAnchor;
+        const delta = el.getBoundingClientRect().top - top;
+        if (Math.abs(delta) >= 1) {
+          main.scrollTop += delta;
+          const rest = el.getBoundingClientRect().top - top;
+          if (Math.abs(rest) > 1) window.scrollBy(0, rest);
+        }
+        el.scrollTop = innerTop;
+        el.scrollLeft = innerLeft;
+      }
+    }
+    pendingAnchor = null;
+    bayScroll = null;
   }
 
   function tellView() {
