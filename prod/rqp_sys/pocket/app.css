@@ -38,6 +38,22 @@
   --pk-radius-sm: var(--dex-role-radius-sm, 8px);
 }
 
+:root[data-theme="DEX_LIGHT"],
+:root[data-dsc-scheme="light"],
+:root[data-dsc-skin="DEX_LIGHT"] {
+  color-scheme: light;
+  --pk-soft: color-mix(in srgb, var(--pk-ink) 86%, var(--pk-bg));
+  --pk-faint: color-mix(in srgb, var(--pk-ink) 70%, var(--pk-bg));
+  --pk-you: #7D5608;
+  --pk-agent: #1F683A;
+  --pk-talk: #264D99;
+  --pk-hold: #4D5361;
+  --pk-kind-ida: #156369;
+  --pk-kind-bug: #9A3B12;
+  --pk-kind-chg: #5B3899;
+  --pk-stamp: #7D5608;
+}
+
 * { box-sizing: border-box; }
 html { -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
 body {

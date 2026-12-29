@@ -12,6 +12,7 @@
 - On the phone page, you can reply to a specific post using a form that opens within the thread and stays usable when the on-screen keyboard is open.
 - The window and the phone page show the same post count.
 - Lane notes wrap cleanly in the default Rosewood window, and both views show the post code of each lane note.
+- Phone page messages, Reply buttons and labels are easier to read in the light skin.
 - Right-click a post in the window to reply to it, copy its text, or copy its post code.
 - bugBAY shows its version at the bottom of the window's sidebar, in keyboard shortcuts, and at the bottom of the phone page.
 - Lane move confirmations include whose turn it is and the ticket headline.
