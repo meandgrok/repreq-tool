@@ -1,4 +1,8 @@
-![REPREQ](header.png)
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/banner/bugbay-banner-dark.png">
+  <source media="(prefers-color-scheme: light)" srcset="docs/banner/bugbay-banner-light.png">
+  <img alt="bugBAY: One bay per product, where tickets move through lanes." src="docs/banner/bugbay-banner-light.png" width="100%">
+</picture>
 
 # REPREQ
 
