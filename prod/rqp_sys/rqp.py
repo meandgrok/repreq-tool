@@ -235,7 +235,9 @@ def v_bay(a):
 
 def v_ticket(a):
     bay, code = ref(a.ref)
-    obj = must(call(a, "GET", f"/api/tickets/{bay}/{code}"))
+    reader = a.by or os.environ.get("REPREQ_BY", "")
+    q = {"remember": reader} if reader else None
+    obj = must(call(a, "GET", f"/api/tickets/{bay}/{code}", q))
     t = obj["ticket"]
     lines = [f"{t['ref']} · {t['kind']} · {t['lane']} · {t['priority']}"
              + (f" · SEALED {t['seal']['note']} by {t['seal']['by']}" if t.get("seal") else ""),
@@ -372,7 +374,7 @@ def _who(a):
 
 
 def v_unread(a):
-    q = {"for": _who(a)}
+    q = {"for": _who(a), "remember": "1"}
     if a.bay:
         q["bay"] = a.bay.upper()
     obj = must(call(a, "GET", "/api/unread", q))
@@ -383,14 +385,31 @@ def v_unread(a):
             tag = "" if p["kind"] in ("reply", "request") else f" [{p['kind']}]"
             lines.append(f"  /{p['post']} {p['by']} · {when(p['at'])}{tag}")
             lines.extend("     " + ln for ln in p["text"].split("\n"))
+        if item.get("ack_posts"):
+            lines.append(f"  after reading: ack {item['ref']} --posts {item['ack_posts']} --for {obj['for']}")
     head = f"{obj['count']} unread for {obj['for']}." if obj["count"] else f"Nothing unread for {obj['for']}."
     emit(a, obj, head + ("\n" + "\n".join(lines) if lines else ""))
 
 
 def v_ack(a):
     bay, code = ref(a.ref)
-    obj = must(call(a, "POST", f"/api/tickets/{bay}/{code}/ack", body={"for": _who(a), "no_focus": True}))
-    emit(a, obj, f"Acknowledged {bay}·{code} for {obj['for']}.")
+    body: dict[str, Any] = {"for": _who(a), "no_focus": True}
+    if a.posts is not None:
+        body["posts"] = a.posts
+    else:
+        body["shown"] = True
+    obj = must(call(a, "POST", f"/api/tickets/{bay}/{code}/ack", body=body))
+    if "posts" not in obj:
+        print("warning: this bugBAY server uses old time-based read marks; update and restart the server, then re-read the ticket",
+              file=sys.stderr)
+        raise SystemExit(1)
+    codes = obj.get("posts") or []
+    text = f"Acknowledged {bay}·{code} for {obj['for']}."
+    if codes:
+        text += " Posts: " + ", ".join("/" + c for c in codes) + "."
+    if obj.get("remaining"):
+        text += " Still unread: " + ", ".join("/" + c for c in obj["remaining"]) + "."
+    emit(a, obj, text)
 
 
 def v_edit(a):
@@ -484,6 +503,7 @@ def build() -> argparse.ArgumentParser:
     s = sub.add_parser("unread", parents=[common]); s.add_argument("--for", dest="for_", metavar="NAME"); s.add_argument("--bay")
     s.set_defaults(fn=v_unread)
     s = sub.add_parser("ack", parents=[common]); s.add_argument("ref"); s.add_argument("--for", dest="for_", metavar="NAME")
+    s.add_argument("--posts", nargs="+", metavar="POST", help="exact post codes read, like a,b,c; without it, only posts previously shown to this reader")
     s.set_defaults(fn=v_ack)
     s = sub.add_parser("edit", parents=[common]); s.add_argument("ref")
     g = s.add_mutually_exclusive_group(); g.add_argument("--body"); g.add_argument("--body-file", metavar="PATH")

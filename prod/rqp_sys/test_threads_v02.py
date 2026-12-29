@@ -108,7 +108,8 @@ class Threads(Base):
         refs = {i["ref"]: [p["by"] for p in i["posts"]] for i in u["tickets"]}
         self.assertIn("owner", refs["DEMO·B"])
         self.assertNotIn("aubel", [b for bs in refs.values() for b in bs])
-        self.st.ack("aubel", "DEMO", "B")
+        shown = next(i for i in self.st.unread("aubel")["tickets"] if i["ref"] == "DEMO·B")
+        self.st.ack("aubel", "DEMO", "B", shown["ack_posts"])
         refs = {i["ref"] for i in self.st.unread("aubel")["tickets"]}
         self.assertNotIn("DEMO·B", refs)
         # another agent's unread is separate

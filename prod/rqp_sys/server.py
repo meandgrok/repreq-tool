@@ -401,7 +401,7 @@ def route(store: Store, method: str, path: str, q: dict[str, str], body: dict[st
                     limit = 60
                 return 200, store.feed(limit, q.get("bay", ""))
             if path == "/api/unread":
-                return 200, store.unread(q.get("for", ""), q.get("bay", ""))
+                return 200, store.unread(q.get("for", ""), q.get("bay", ""), remember=q.get("remember") == "1")
             if path == "/api/find":
                 return 200, {"ok": True, "hits": store.find(q.get("q", ""), q.get("bay", ""))}
             if path in ("/api/changes", "/api/view"):
@@ -417,6 +417,10 @@ def route(store: Store, method: str, path: str, q: dict[str, str], body: dict[st
             m = TICKET_RE.match(path)
             if m:
                 row, t = store.find_ticket(m.group(1), m.group(2))
+                if q.get("remember"):
+                    me = store._reader(q["remember"])
+                    store.remember_shown(me, {t["ref"]: [p["post"] for p in store.posts_of(t)
+                                                        if p["kind"] != "lane" and p["by"].lower() != me]})
                 return 200, {"ok": True, "bay": Store.public_bay(row), "ticket": Store.public_ticket(t)}
             return 404, {"ok": False, "error": "no such endpoint"}
         if path == "/api/view":
@@ -448,7 +452,14 @@ def route(store: Store, method: str, path: str, q: dict[str, str], body: dict[st
         if m:
             bay, code, act = m.groups()
             if act == "ack":
-                return 200, store.ack(one_line(body.get("for")) or actor.label, bay, code)
+                who = one_line(body.get("for")) or actor.label
+                if "posts" in body:
+                    if body["posts"] is None:
+                        return 400, {"ok": False, "error": "posts must name the post codes that were read"}
+                    return 200, store.ack(who, bay, code, body["posts"])
+                if body.get("shown") is True:
+                    return 200, store.ack(who, bay, code, explicit=False)
+                return 200, store.ack(who, bay, code)
             if act == "attach":
                 import base64
                 try:

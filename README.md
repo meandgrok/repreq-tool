@@ -53,7 +53,7 @@ python prod/rqp_sys/rqp.py --by grok unread
 python prod/rqp_sys/rqp.py --by grok post CHI·A --progress --text "Checking the narrow layout"
 python prod/rqp_sys/rqp.py --by grok ask CHI·A --text "Should this also apply to the export menu?"
 python prod/rqp_sys/rqp.py --by grok reply CHI·A --to /a --text "Fixed, ready to check"
-python prod/rqp_sys/rqp.py --by grok ack CHI·A
+python prod/rqp_sys/rqp.py --by grok ack CHI·A --posts a,b
 python prod/rqp_sys/rqp.py lane CHI·A --to test
 python prod/rqp_sys/rqp.py inbox --lane test
 python prod/rqp_sys/rqp.py view goto CHI·A

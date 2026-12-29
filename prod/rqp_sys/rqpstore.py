@@ -1254,8 +1254,32 @@ class Store:
     def _reader(who: str) -> str:
         return one_line(who).lower() or "agent"
 
-    def unread(self, who: str, bay: str = "") -> dict[str, Any]:
-        """Posts by someone other than this agent, newer than what it last acknowledged on that ticket."""
+    def _shown_path(self) -> Path:
+        return self.root / "shown.yaml"
+
+    def _read_shown(self) -> dict[str, Any]:
+        try:
+            path = self._shown_path()
+            return parse_yaml(read_file(path)[0]) if path.is_file() else {}
+        except Exception:  # noqa: BLE001 - missing delivery record means nothing was shown
+            return {}
+
+    @staticmethod
+    def _acknowledged(posts: list[dict[str, Any]], mark: Any) -> set[str]:
+        if isinstance(mark, dict):
+            values = mark.get("posts")
+            return {v for v in values if isinstance(v, str)} if isinstance(values, list) else set()
+        if mark is None:
+            return set()
+        # Earlier 0.2.0 builds kept a time in seconds. Posts from that same second
+        # may never have been seen, so show them again rather than lose them.
+        stamp = to_epoch(mark)
+        if stamp <= 0:
+            return set()
+        return {p["post"] for p in posts if 0 < p["at"] < stamp}
+
+    def unread(self, who: str, bay: str = "", remember: bool = False) -> dict[str, Any]:
+        """Posts by someone other than this agent that it has not acknowledged on that ticket."""
         me = self._reader(who)
         seen = self._read_reads().get(me) or {}
         rows, _ = self.load_all()
@@ -1264,27 +1288,106 @@ class Store:
             if bay and row["code"] != bay.upper():
                 continue
             for t in row["tickets"]:
-                mark = to_epoch(seen.get(t["ref"])) if isinstance(seen, dict) else 0
-                fresh = [p for p in self.posts_of(t, row["name"])
-                         if p["at"] > mark and p["by"].lower() != me and p["kind"] != "lane"]
+                posts = self.posts_of(t, row["name"])
+                done = self._acknowledged(posts, seen.get(t["ref"]) if isinstance(seen, dict) else None)
+                fresh = [p for p in posts
+                         if p["post"] not in done and p["by"].lower() != me and p["kind"] != "lane"]
                 if fresh:
                     items.append({"ref": t["ref"], "headline": t["headline"], "lane": t["lane"],
-                                  "turn_now": turn_of(t), "sealed": t["sealed"], "posts": fresh})
+                                  "turn_now": turn_of(t), "sealed": t["sealed"], "posts": fresh,
+                                  "ack_posts": ",".join(p["post"] for p in fresh)})
         items.sort(key=lambda i: -max(p["at"] for p in i["posts"]))
+        if remember and items:
+            self.remember_shown(me, {i["ref"]: [p["post"] for p in i["posts"]] for i in items})
         return {"ok": True, "for": me, "tickets": items, "count": sum(len(i["posts"]) for i in items)}
 
-    def ack(self, who: str, bay: str, code: str) -> dict[str, Any]:
+    def remember_shown(self, who: str, delivered: dict[str, list[str]]) -> None:
+        """Remember which full posts a reader was shown. This never marks anything as read."""
+        me = self._reader(who)
+        with self.lock, store_lock(self.root):
+            data = {k: dict(v) for k, v in self._read_shown().items() if isinstance(v, dict)}
+            mine = dict(data.get(me) or {})
+            reads = self._read_reads().get(me) or {}
+            changed = False
+            for ref, codes in delivered.items():
+                old = mine.get(ref) if isinstance(mine.get(ref), list) else []
+                mark = reads.get(ref) if isinstance(reads, dict) else None
+                already = set(mark.get("posts") or []) if isinstance(mark, dict) and isinstance(mark.get("posts"), list) else set()
+                merged = list(dict.fromkeys(c for c in list(old) + list(codes)
+                                            if isinstance(c, str) and c not in already))
+                if list(old) != merged:
+                    if merged:
+                        mine[ref] = [_Q(c) for c in merged]
+                    else:
+                        mine.pop(ref, None)
+                    changed = True
+            if changed:
+                data[me] = mine
+                write_atomic(self._shown_path(), dump(data))
+
+    def ack(self, who: str, bay: str, code: str, posts: Any = None, explicit: bool = True) -> dict[str, Any]:
+        """Acknowledge exact post codes, or (explicit=False) only posts this reader was shown."""
         me = self._reader(who)
         with self.lock, store_lock(self.root):
             row, t = self.find_ticket(bay, code)
+            all_posts = self.posts_of(t)
+            existing = {p["post"] for p in all_posts}
             data = self._read_reads()
             agents = {k: v for k, v in data.items() if isinstance(v, dict)}
             mine = dict(agents.get(me) or {})
-            latest = max([p["at"] for p in self.posts_of(t)] + [now()])
-            mine[t["ref"]] = to_stamp(latest)
-            agents[me] = mine
-            write_atomic(self._reads_path(), dump(agents))
-        return {"ok": True, "for": me, "ref": t["ref"], "acked_through": to_stamp(latest)}
+            previous = self._acknowledged(all_posts, mine.get(t["ref"]))
+            shown = self._read_shown()
+            shown_me = shown.get(me) if isinstance(shown.get(me), dict) else {}
+            delivered = shown_me.get(t["ref"]) if isinstance(shown_me.get(t["ref"]), list) else []
+
+            if not explicit:
+                wanted = [c for c in delivered if isinstance(c, str) and c in existing and c not in previous]
+            else:
+                if posts is None:
+                    raise Invalid("ack needs the post codes that were read; use ack REF --posts a,b with ack_posts from unread")
+                values = posts if isinstance(posts, list) else [posts]
+                wanted = []
+                for value in values:
+                    if not isinstance(value, str):
+                        raise Invalid("posts must be a list of post codes, like a,b,c")
+                    for part in re.split(r"[,\s]+", value.strip()):
+                        if not part:
+                            continue
+                        c = (part[1:] if part.startswith("/") else part).lower()
+                        if c not in existing:
+                            raise Invalid(f"{t['ref']} has no post /{c} to acknowledge; nothing was acknowledged")
+                        if c not in wanted:
+                            wanted.append(c)
+                if not wanted:
+                    raise Invalid("ack needs at least one post code, like --posts a,b")
+
+            done = previous | set(wanted)
+            remaining = [p["post"] for p in all_posts
+                         if p["post"] not in done and p["by"].lower() != me and p["kind"] != "lane"]
+            if not wanted and remaining:
+                raise Invalid(f"no posts on {t['ref']} have been shown to {me} since its last acknowledgement; "
+                              "run unread or ticket show first, or pass --posts; nothing was acknowledged")
+            if wanted:
+                ordered = [p["post"] for p in all_posts if p["post"] in done]
+                ordered += sorted(c for c in done if c not in existing)
+                mine[t["ref"]] = {"posts": [_Q(c) for c in ordered]}
+                agents[me] = mine
+                write_atomic(self._reads_path(), dump(agents))
+                left = [c for c in delivered if c not in done]
+                if list(delivered) != left:
+                    shown_me = dict(shown_me)
+                    if left:
+                        shown_me[t["ref"]] = [_Q(c) for c in left]
+                    else:
+                        shown_me.pop(t["ref"], None)
+                    shown = dict(shown)
+                    shown[me] = shown_me
+                    try:
+                        write_atomic(self._shown_path(), dump(shown))
+                    except OSError:
+                        pass  # reads.yaml is authoritative; leftover delivery marks are already read
+        return {"ok": True, "for": me, "ref": t["ref"], "posts": wanted, "remaining": remaining}
+
 
 
 LANE_LAW = {

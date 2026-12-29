@@ -52,7 +52,8 @@ python rqp.py desk --json
   - `<CODE>-<slug>.bay/bay.yaml` — bay metadata (`code`, `name`, `product_sku`, `port`, `producer`, `hands`, `status`, `last_code`, `tickets`).
   - `<CODE>-<slug>.bay/<CODE>.ticket` — one YAML file per ticket (`kind`, `lane`, `priority`, `body`, `seal`, `proof`, `turn`, `added_by`, `source`, `created`, `updated`, `thread`).
   - `<CODE>-<slug>.bay/_media/<ticket>/` — screenshots attached to that ticket.
-  - `reads.yaml` — when each reader last acknowledged each ticket.
+  - `reads.yaml` — the exact post codes each reader acknowledged on each ticket.
+  - `shown.yaml` — posts shown to each reader for a plain `ack`; this doesn't mark them read.
   - `<CODE>-<slug>.bay/_trash/<YYYYMMDD-HHMMSS>/<CODE>.ticket` — soft-deleted tickets (never hard-deleted).
 - **Stable IDs:**
   - Bay codes are 2–4 capital letters (`DEMO`).
@@ -73,7 +74,7 @@ python rqp.py desk --json
 1. **Read context:** Run `rqp.py desk --json` or `rqp.py bays --json` to confirm bays and open counts.
 2. **Resolve target:** Look up the exact bay code or ticket ref (`rqp.py find "..." --json` or `rqp.py bay show CODE --json`). If more than one ticket matches, stop and ask.
 3. **Inspect:** Run `rqp.py ticket show REF --json` before replying, editing, or moving lanes so you have the full thread and current lane/seal state.
-   **Agents must read new replies before each next step.** Run `rqp.py --by <your-name> unread --json` and `rqp.py ticket show REF --json` when starting, when resuming, before every step of work, and before posting, changing a lane, or handing work back. Read the new posts and any screenshots, and adjust the work to them. Only after reading and acting on them, run `rqp.py --by <your-name> ack REF`.
+   **Agents must read new replies before each next step.** Run `rqp.py --by <your-name> unread --json` and `rqp.py ticket show REF --json` when starting, when resuming, before every step of work, and before posting, changing a lane, or handing work back. Read the new posts and any screenshots, and adjust the work to them. Only after reading and acting on them, run `rqp.py --by <your-name> ack REF --posts <ack_posts>`, copying `ack_posts` for that ticket from `unread --json`.
 4. **Decide:** Check the lane law and permissions (Section 3 & 7). Never build a ticket in `discussion` or `paused`.
 5. **Write:** Run the exact CLI verb with `--by <your-name> --source <where>` (and `--no-focus` during batches).
 6. **Read back:** Confirm the returned ref, lane, and turn.
@@ -113,7 +114,7 @@ All verbs support `--json`, `--store PATH`, `--host`, `--port`, `--by NAME`, `--
 | `rqp.py post REF --text "..." [--progress] [--to POST] [--turn owner\|dev\|qa]` | Append a message, or a progress note with `--progress` (`--text-file PATH` or `-` for stdin); nothing deduplicates repeated posts |
 | `rqp.py ask REF --text "..." [--to POST]` | Ask a question (`--text-file PATH` or `-`); an agent's question hands the turn to Owner without changing the lane |
 | `rqp.py attach REF --file IMAGE [--text "..."] [--to POST] [--on a]` | Add a PNG, JPEG, GIF or WebP screenshot up to 8 MB as a new post; `--to` answers another post; `--on a` adds it to the original request instead |
-| `rqp.py ack REF [--for NAME]` | Mark one ticket's current posts as read for this reader; doesn't move the owner's view |
+| `rqp.py ack REF [--posts b,c] [--for NAME]` | Mark exact post codes as read for this reader. Without `--posts`, mark only posts previously shown to this reader by `unread` or `ticket show`; doesn't move the owner's view |
 | `rqp.py edit REF [--body "..." | --body-file PATH] [--kind KIND]` | Edit your own ticket's body or kind |
 | `rqp.py turn REF owner|dev|qa` | Hand the turn over without changing lanes |
 | `rqp.py lane REF --to test` | Move a ticket from `run` to `test` once built (hands turn to `qa`) |
@@ -134,7 +135,7 @@ All verbs support `--json`, `--store PATH`, `--host`, `--port`, `--by NAME`, `--
 
 `--to` on a post, question, attachment or reply names the post being answered: `b` or `/b`, and `/a` is the original request. A post code that doesn't exist is refused. On `lane`, `--to` still names the destination lane.
 
-`unread` and `ack` use `--for NAME`, otherwise `--by`, otherwise `REPREQ_BY`, otherwise `agent`. Use the same `--by` name throughout. Each reader has separate read marks. Reading, posting and replying don't acknowledge anything automatically. `ack` doesn't approve or seal a ticket; acknowledge only for yourself unless the other reader or the owner asks you to.
+`unread` and `ack` use `--for NAME`, otherwise `--by`, otherwise `REPREQ_BY`, otherwise `agent`. Use the same `--by` name throughout. Each reader has separate read marks, stored as exact post codes. Prefer `--posts` and pass only codes you actually read. A post that arrives between `unread` and `ack` stays unread, even within the same second, and the ack receipt lists it as still unread. If an unknown code is given, nothing is acknowledged. `ticket show REF` records shown posts for the reader named by `--by` or `REPREQ_BY`. Older 0.2.0 read marks stored seconds: posts from that same second reappear once, because they may have been missed. 0.1.0 stores have no read marks. Reading, posting and replying don't acknowledge anything automatically. `ack` doesn't approve or seal a ticket; acknowledge only for yourself unless the other reader or the owner asks you to.
 
 ## 7. Filing and decision rules
 
@@ -190,7 +191,7 @@ python3 rqp.py --by grok ticket show DEMO·A --json
 python3 rqp.py --by grok --source cli --no-focus post DEMO·A --progress --text "Checked the toolbar at 760px and 900px."
 python3 rqp.py --by grok --source cli --no-focus attach DEMO·A --file export.png --text "The toolbar after the fix"
 python3 rqp.py --by grok --source cli --no-focus ask DEMO·A --to /b --text "Should Export stay on the right side of the toolbar?"
-python3 rqp.py --by grok ack DEMO·A
+python3 rqp.py --by grok ack DEMO·A --posts f --posts a,b
 ```
 
 Expected: the progress note is `/c`, the screenshot post is `/d`, and the question is `/e`. The question hands the turn to Owner and leaves the ticket in its current lane. The last command prints `Acknowledged DEMO·A for grok.`
@@ -252,7 +253,7 @@ python3 -m unittest prod/rqp_sys/test_rqp.py -v
   3. Move to `run` with `--owner-asked`, reply, then move `run -> test` without `--owner-asked`.
   4. Verify `ticket show REF --json` and `find "..." --json` return valid JSON.
 - **Known limitations:**
-  - `unread` lists requests and posts, not lane moves. Always read the ticket itself for its current lane. Read times are stored to the second, so a post written in the same second as an `ack` can be missed; re-read the ticket before the next step.
+  - `unread` lists requests and posts, not lane moves. Always read the ticket itself for its current lane. After acknowledging, check the receipt for any posts still unread.
   - A new reply doesn't wake an idle agent. The agent sees it the next time it runs a read command.
   - Tickets are flat YAML files, not `.rosedoc` folders; only `proof` paths pointing to `.rosedoc` or `.md` files broadcast to `sideCAB`.
   - There is no CLI `untrash` verb yet; restoring a trashed ticket is a manual file move out of `_trash/`.
