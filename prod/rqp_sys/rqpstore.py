@@ -1236,7 +1236,7 @@ class Store:
                 continue
             for t in row["tickets"]:
                 posts.extend(self.posts_of(t, row["name"]))
-        posts.sort(key=lambda p: (-p["at"], p["ref"], p["post"]))
+        posts.sort(key=lambda p: (-p["at"], p["ref"], -code_to_n(p["post"].upper())))
         return {"ok": True, "posts": posts[:max(1, min(limit, 300))], "warnings": warnings, "rev": self.read_view()["rev"]}
 
     # ---- unread replies, per agent ----

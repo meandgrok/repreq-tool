@@ -596,7 +596,7 @@ class Http(Scratch):
         """RQP·M: the pocket page has the everything-open route, a search box on /api/find, and busts its cache."""
         code, raw = self.req("GET", "/pocket/")
         self.assertIn(b'href="#/all"', raw)
-        self.assertIn(b"app.js?v=6", raw)
+        self.assertIn(b"app.js?v=7", raw)
         js = (self.server.POCKET_DIR / "app.js").read_text(encoding="utf-8")
         for needle in ('"#/all"', "/api/find?q=", 'type="search"'):
             self.assertIn(needle, js)
