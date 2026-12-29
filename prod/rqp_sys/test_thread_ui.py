@@ -166,5 +166,21 @@ class ThreadUI(Base):
         self.assertEqual(self.errors, [])
 
 
+    def test_matching_post_counts(self):
+        d, p = self.page(), self.page(phone=True)
+        self.st.file_ticket(OWNER, "DEMO", "No replies at all", "IDA")
+        codes = [self.lane_code, "A"]
+        rows = self.st.find_bay("DEMO")["tickets"]
+        codes.append(next(t["code"] for t in rows if t["body"] == "No replies at all"))
+        for code in codes:
+            d.goto(self.origin + f"/#/bay/DEMO/{code}")
+            p.goto(self.origin + f"/pocket/#/t/DEMO/{code}")
+            n = 1 + sum(1 for r in self.ticket(code=code)["thread"] if r.get("kind") != "lane")
+            want = f"Thread · {n} " + ("post" if n == 1 else "posts")
+            d.wait_for_function("([w, c]) => document.querySelector('.bb-board-head') && document.querySelector('.bb-board-head').textContent.trim() === w && document.querySelector('#winTitle').textContent.endsWith('DEMO·' + c)", arg=[want, code])
+            p.wait_for_function("([w, c]) => document.querySelector('.pk-thread h2') && document.querySelector('.pk-thread h2').textContent.trim() === w && document.querySelector('.pk-tbar .pk-ref').textContent === 'DEMO·' + c", arg=[want, code])
+            self.assertEqual(d.locator(".bb-board-head").inner_text().lower(), p.locator(".pk-thread h2").inner_text().lower())
+        self.assertEqual(self.errors, [])
+
 if __name__ == "__main__":
     unittest.main()

@@ -389,7 +389,7 @@
         return out;
       };
       var tags = { progress: "Progress", question: "Question", shot: "Screenshot" };
-      var postCount = (t.thread || []).filter(function (r) { return r.kind !== "lane"; }).length;
+      var postCount = 1 + (t.thread || []).filter(function (r) { return r.kind !== "lane"; }).length;
       var slips = (t.thread || []).map(function (r) {
         if (r.kind === "lane") {
           return '<div class="pk-lane-note" data-post="' + esc(r.code) + '">' + icon("lane") +
@@ -420,7 +420,7 @@
         shots(t.first_shots) +
         '<div class="pk-first-reply">' + postReply("a", t.added_by, head) + "</div>" +
         done +
-        (slips ? '<section class="pk-thread"><h2 class="pk-sec-h">Thread <span class="n">' + postCount + '</span></h2><div class="pk-slips">' + slips + "</div></section>" : "") +
+        '<section class="pk-thread"><h2 class="pk-sec-h">Thread · ' + postCount + (postCount === 1 ? " post" : " posts") + '</h2>' + (slips ? '<div class="pk-slips">' + slips + "</div>" : "") + "</section>"  +
         (t.sealed ? "" : '<form class="pk-reply" id="reply" autocomplete="off"><label for="reply-text">Reply</label>' +
           '<textarea id="reply-text" class="pk-text" rows="3" data-draft-to="" data-draft-ref="' + esc(t.ref) + '" placeholder="Reply as Owner" enterkeyhint="enter" autocapitalize="sentences"></textarea>' +
           '<button type="submit" class="pk-btn">' + icon("send") + "Send</button></form>");
