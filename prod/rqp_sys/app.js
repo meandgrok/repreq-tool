@@ -249,7 +249,16 @@
       reportDriveDirty();
     }
     try {
-      const res = await fetch(path, opt);
+      const down = () => new Error(writing
+        ? "bugBAY isn't running, so this wasn't saved. Your text is still here."
+        : "bugBAY isn't running.");
+      let res;
+      try {
+        res = await fetch(path, opt);
+      } catch (_) {
+        throw down();
+      }
+      if (writing && res.status === 502) throw down();
       const data = await res.json().catch(() => ({ ok: false, error: res.statusText }));
       if (!res.ok || data.ok === false) {
         const err = new Error(data.error || `Request failed (${res.status})`);

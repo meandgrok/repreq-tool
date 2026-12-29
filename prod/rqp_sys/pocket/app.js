@@ -46,7 +46,13 @@
       for (var k in body) if (Object.prototype.hasOwnProperty.call(body, k)) b[k] = body[k];
       opt.method = "POST"; opt.headers = { "Content-Type": "application/json" }; opt.body = JSON.stringify(b);
     }
-    return fetch(path, opt).then(function (res) {
+    var down = function () {
+      return new Error("bugBAY isn't running, so this wasn't saved. Your text is still here.");
+    };
+    return fetch(path, opt).catch(function (e) {
+      throw body ? down() : e;
+    }).then(function (res) {
+      if (body && res.status === 502) throw down();
       if (res.status === 401) { location.href = "/__lan/login?next=" + encodeURIComponent("/pocket/" + location.hash); throw new Error("Passphrase needed"); }
       return res.json().catch(function () { return {}; }).then(function (data) {
         if (!res.ok || data.ok === false) {
