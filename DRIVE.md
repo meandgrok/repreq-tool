@@ -2,12 +2,18 @@
 
 **Drive it with Grok manual** for **bugBAY** (`bb.rqp`).
 
+**Choose where to run before your first command.**
+
+- **Testing or practicing:** Use a fresh temporary folder or a copy of `examples/demo-store/`. Add `--store /path/to/scratch` to every command, for example `python3 rqp.py --store /tmp/bugbay-scratch desk --json`. This works directly on that folder and never falls back to a server. Never test against live data.
+- **Working on the owner's tickets:** Confirm which Rosewood or standalone server belongs to the owner. Use that server's `--host` and `--port`, or only let the command use the default if that default is the owner's server. With no options, the CLI talks to `http://127.0.0.1:43193`.
+- **Priority:** `--store PATH`, then `REPREQ_STORE`, takes precedence over any server option. Otherwise the CLI uses `--host` / `--port`, then `REPREQ_HOST` / `REPREQ_PORT`, then the default. Unset `REPREQ_STORE` when you mean to use a server. Check the chosen server's `GET /api/health` to see its store path, and run `desk --json` to confirm the bays before writing.
+
 ## 1. Identity and start
 
 - **ROM name:** bugBAY
 - **SKU:** `bb.rqp`
 - **ROM version:** `0.2.0`
-- **Manual version:** `1.1`
+- **Manual version:** `1.2`
 - **Mode:** `operator`
 - **What a bot can accomplish:** Read the desk, bays, inbox, and tickets; search across bays; file new tickets (always landing in `discussion`); post replies, progress notes, questions and screenshots; follow the feed and unread posts; acknowledge what it has read; hand turns between `owner`, `dev`, and `qa`; edit its own tickets; move a ticket from `run` to `test` once built; seal a ticket with `--qa-confirmed` when QA verified it; point the open window with `view goto`; and — only when the owner explicitly asks — move any lane, change priority, seal/reopen, trash a ticket, or add/update a bay.
 
@@ -17,7 +23,8 @@
 - **Live server vs. direct store:**
   - By default `rqp.py` talks to the running bugBAY server at `http://127.0.0.1:43193` (override with `--host` / `--port` or `REPREQ_HOST` / `REPREQ_PORT`).
   - Passing `--store PATH` (or setting `REPREQ_STORE`) runs against that store folder in-process without needing the server.
-  - Inside Rosewood OS, the server uses `ROSEWOOD_APP_DATA_DIR/bugBAY` when `REPREQ_STORE` and `MYPI_ROOT` are not set.
+  - Inside Rosewood OS, the server normally stores tickets in the shared `.mypi/data/bb.rqp/` folder of that Rosewood (the folder named by the nearest `mypi.yaml` above the installed ROM, plus `data/bb.rqp/`).
+  - The server chooses its folder in this order: `REPREQ_STORE`; `MYPI_ROOT/data/bb.rqp/`; `ROSEWOOD_APP_DATA_DIR/bugBAY/`; the nearest parent `mypi.yaml`. The `ROSEWOOD_APP_DATA_DIR/bugBAY/` location is only a fallback when no earlier setting applies.
 - **Read-only connection check:**
 
 macOS / Linux:
@@ -50,11 +57,11 @@ python rqp.py desk --json
   - `repreq.yaml` — schema `bb.rqp.v1`, SKU `bb.rqp`, bay order.
   - `view.yaml` — monotonically increasing `rev` plus the last focused `{bay, ticket, by}` for Follow.
   - `<CODE>-<slug>.bay/bay.yaml` — bay metadata (`code`, `name`, `product_sku`, `port`, `producer`, `hands`, `status`, `last_code`, `tickets`).
-  - `<CODE>-<slug>.bay/<CODE>.ticket` — one YAML file per ticket (`kind`, `lane`, `priority`, `body`, `seal`, `proof`, `turn`, `added_by`, `source`, `created`, `updated`, `thread`).
+  - `<CODE>-<slug>.bay/<ticket>.ticket` — one YAML file per ticket, named only for the ticket code (for example `DEMO-harbor-notes.bay/A.ticket`, `B.ticket`); the full ref `DEMO·A` is not the file name. Fields (`kind`, `lane`, `priority`, `body`, `seal`, `proof`, `turn`, `added_by`, `source`, `created`, `updated`, `thread`).
   - `<CODE>-<slug>.bay/_media/<ticket>/` — screenshots attached to that ticket.
   - `reads.yaml` — the exact post codes each reader acknowledged on each ticket.
   - `shown.yaml` — posts shown to each reader for a plain `ack`; this doesn't mark them read.
-  - `<CODE>-<slug>.bay/_trash/<YYYYMMDD-HHMMSS>/<CODE>.ticket` — soft-deleted tickets (never hard-deleted).
+  - `<CODE>-<slug>.bay/_trash/<YYYYMMDD-HHMMSS>/<ticket>.ticket` — soft-deleted tickets (never hard-deleted).
 - **Stable IDs:**
   - Bay codes are 2–4 capital letters (`DEMO`).
   - Ticket codes run `A`…`Z`, `AA`, `AB`… and are never renumbered or reused, even after trash. Full ref: `DEMO·A` (CLI also accepts `DEMO-A`, `demo a`, `DEMO.A`).
@@ -133,7 +140,7 @@ All verbs support `--json`, `--store PATH`, `--host`, `--port`, `--by NAME`, `--
 | `rqp.py bay add --code CODE --name "NAME" [--sku --bay-port --producer --hands] --owner-asked` | Create a new product bay |
 | `rqp.py bay status CODE --to active|on_hold|shelved|shipped|retired --owner-asked` | Change a bay's status |
 
-`--to` on a post, question, attachment or reply names the post being answered: `b` or `/b`, and `/a` is the original request. A post code that doesn't exist is refused. On `lane`, `--to` still names the destination lane.
+`--to` on a post, question, attachment or reply names the post being answered: `b` or `/b`, and `/a` is the original request. A post code that doesn't exist is refused with exit code `1` (for example `refused: DEMO·B has no post /z to reply to`), and nothing is saved. This is also true with `--json`: the error goes to stderr and the exit code is `1`. On `lane`, `--to` still names the destination lane.
 
 `unread` and `ack` use `--for NAME`, otherwise `--by`, otherwise `REPREQ_BY`, otherwise `agent`. Use the same `--by` name throughout. Each reader has separate read marks, stored as exact post codes. Prefer `--posts` and pass only codes you actually read. A post that arrives between `unread` and `ack` stays unread, even within the same second, and the ack receipt lists it as still unread. If an unknown code is given, nothing is acknowledged. `ticket show REF` records shown posts for the reader named by `--by` or `REPREQ_BY`. Older 0.2.0 read marks stored seconds: posts from that same second reappear once, because they may have been missed. 0.1.0 stores have no read marks. Reading, posting and replying don't acknowledge anything automatically. `ack` doesn't approve or seal a ticket; acknowledge only for yourself unless the other reader or the owner asks you to.
 
@@ -166,6 +173,8 @@ Receipt to owner: `Filed DEMO·C (BUG, Talking) in DEMO · Harbor Notes: "Export
 python3 rqp.py --by grok --source chat reply DEMO·A --text "Fixed width clamping; verified at 900px."
 python3 rqp.py --by grok --source chat lane DEMO·A --to test
 ```
+
+The lane command prints, for example: `DEMO·A is in test · turn: QA · Export button clips on narrow windows`
 
 Receipt to owner: `Replied on DEMO·A (/c) and moved DEMO·A from run → test (turn: QA).`
 
@@ -219,7 +228,7 @@ python3 rqp.py --by grok --source cli --no-focus attach DEMO·B --file export.pn
 python3 rqp.py --by grok --source cli reply DEMO·B --to /z --text "Following up."
 ```
 
-Expected: the image is added to `/a` of `DEMO·B`, and the second command fails with `DEMO·B has no post /z to reply to`. Read the ticket again and use an existing post code.
+Expected: the image is added to `/a` of `DEMO·B`, and the second command fails with exit code `1` and `refused: DEMO·B has no post /z to reply to`. Read the ticket again and use an existing post code.
 
 ## 9. Guardrails and recovery
 
@@ -228,7 +237,7 @@ Expected: the image is added to `/a` of `DEMO·B`, and the second command fails 
 - **New replies:** Agents read new replies before each next step. If the owner changed direction, follow the new instruction within the permissions in Section 3.
 - **Concurrent edits (HTTP 409):** Every write checks the file's etag. On a 409 conflict, re-read the ticket with `ticket show`, merge carefully, and retry. Never force-overwrite.
 - **Unsaved edits in the window:** bugBAY answers Rosewood OS's `query-dirty` message with `dirty-state` whenever an inline reply, ticket edit, new-ticket form, or new-bay form has unsaved text or an in-flight save, so Drive `close` never drops work.
-- **Recovery:** Trashed tickets live in `<bay>/_trash/<YYYYMMDD-HHMMSS>/<CODE>.ticket` and can be restored from disk if needed. Sealed tickets can be reopened with `reopen --owner-asked`.
+- **Recovery:** Trashed tickets live in `<bay>/_trash/<YYYYMMDD-HHMMSS>/<ticket>.ticket` and can be restored from disk if needed. Sealed tickets can be reopened with `reopen --owner-asked`.
 - **Secrets:** Never write tokens, passphrases, or personal credentials into ticket bodies or replies.
 
 ## 10. Visibility and handoffs
@@ -236,7 +245,7 @@ Expected: the image is added to `/a` of `DEMO·B`, and the second command fails 
 - **Follow:** Writes advance `view.yaml` unless `--no-focus` is passed. When Follow is on in the bugBAY window (and the owner is not mid-edit), the window jumps to the touched bay or ticket. Use `--no-focus` for bulk work and a single `view goto` at the end.
 - **sideCAB selection:** Clicking a `.rosedoc` or `.md` path listed in a ticket's `proof` broadcasts `{ desk: "cc.srf", t: "active", path }` to the Rosewood host so `sideCAB` opens its cabinet.
 - **Attribution:** Always pass `--by <your-name>` and `--source <where>`.
-- **Receipt format:** One line per action naming the ticket ref, lane/turn, and headline.
+- **Receipt format:** One line per action naming the ticket ref, lane/turn, and headline. Lane moves print, for example, `DEMO·A is in test · turn: QA · Export button clips on narrow windows`. Paused or sealed tickets print `turn: none`.
 
 ## 11. Testing and limitations
 

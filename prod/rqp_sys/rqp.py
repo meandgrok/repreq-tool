@@ -427,7 +427,12 @@ def v_turn(a):
 
 
 def v_lane(a):
-    _act(a, "lane", {"to": a.to}, "{ref} is in {t[lane]}.")
+    bay, code = ref(a.ref)
+    obj = must(call(a, "POST", f"/api/tickets/{bay}/{code}/lane", body={"to": a.to}))
+    t = obj["ticket"]
+    turn = t.get("turn_now") or ""
+    turn = {"owner": "Owner", "dev": "dev", "qa": "QA"}.get(turn, turn) or "none"
+    emit(a, obj, f"{t['ref']} is in {t['lane']} · turn: {turn} · {t['headline']}")
 
 
 def v_priority(a):
