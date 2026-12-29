@@ -1292,3 +1292,36 @@ button { cursor: pointer; }
   max-width: min(460px, 90vw);
   text-align: center;
 }
+
+/* ---------- Edit conflict ---------- */
+.bb-conflict {
+  margin: 14px 0 0;
+  padding: 12px;
+  background: var(--bb-card);
+  color: var(--bb-ink);
+  border: 1px solid var(--bb-edge-strong);
+  border-radius: 10px;
+  min-width: 0;
+}
+.bb-conflict h3 { margin: 0 0 10px; font-size: 13px; line-height: 1.4; color: var(--bb-ink); }
+.bb-conflict-label { margin: 0 0 6px; font-size: 12px; color: var(--bb-ink-soft); }
+.bb-conflict-text {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  max-height: 220px;
+  overflow: auto;
+  margin-bottom: 12px;
+  font-size: 13px;
+  line-height: 1.5;
+  color: var(--bb-ink);
+}
+.bb-conflict .bb-form-btns { display: flex; flex-wrap: wrap; gap: 8px; justify-content: flex-start; }
+.bb-copy-fallback {
+  width: 100%;
+  box-sizing: border-box;
+  margin-top: 10px;
+  background: var(--bb-field);
+  color: var(--bb-ink);
+  border: 1px solid var(--bb-field-edge);
+  border-radius: 6px;
+}

@@ -144,7 +144,9 @@
     if (editForm && state.ticket) {
       const bVal = editForm.body ? editForm.body.value : "";
       const kVal = editForm.kind ? editForm.kind.value : state.ticket.kind;
-      if (bVal !== (state.ticket.body || "") || kVal !== state.ticket.kind) {
+      if (editForm.querySelector(".bb-conflict") ||
+            bVal !== (editForm._baseBody ?? state.ticket.body ?? "") ||
+            kVal !== (editForm._baseKind ?? state.ticket.kind)) {
         dirty = true;
         title = `${state.ticket.ref} (edit)`;
       }
@@ -691,7 +693,7 @@
     `).join("");
 
     const editFormHtml = state.editing ? `
-      <form class="bb-inline-form" id="editForm" style="margin-top:14px">
+      <form class="bb-inline-form" id="editForm" style="margin-top:14px" data-bay="${esc(t.bay)}" data-code="${esc(t.code)}" data-etag="${esc(t.etag || "")}">
         <div class="bb-inline-form-head">
           <h2>Edit ${esc(t.ref)}</h2>
           <button type="button" class="rw-ghost-btn" data-act="toggle-edit" aria-label="Close" data-tip="Close">${icon("i-x")}</button>
@@ -815,6 +817,7 @@
         </div>`).join("")
       : `<div class="bb-empty"><h2>No tickets here</h2><p>File the first ticket in ${esc(b.name)}.</p></div>`;
 
+    const previousEdit = captureEdit();
     main.innerHTML = `
       <header class="bb-head">
         <div class="bb-head-title">
@@ -832,7 +835,152 @@
         <div class="bb-ticket-col">${renderTicketPane(current)}</div>
       </div>
     `;
+    const newEdit = $("#editForm");
+    if (newEdit && current) {
+      // Use the browser's normalized value so line endings alone never make a form dirty.
+      newEdit._baseBody = newEdit.body.value;
+      newEdit._baseKind = current.kind;
+    }
+    restoreEdit(previousEdit);
     reportDriveDirty();
+  }
+
+  /* ---------- Edit drafts and conflicting saves ---------- */
+  function editBase(f) {
+    return "/api/tickets/" + encodeURIComponent(f.dataset.bay) + "/" + encodeURIComponent(f.dataset.code);
+  }
+
+  function captureEdit() {
+    const f = $("#editForm");
+    if (!f || !state.editing) return null;
+    return { bay: f.dataset.bay, code: f.dataset.code, etag: f.dataset.etag,
+      body: f.body.value, kind: f.kind.value, baseBody: f._baseBody, baseKind: f._baseKind,
+      conflict: f.querySelector(".bb-conflict") };
+  }
+
+  function restoreEdit(d) {
+    const f = $("#editForm");
+    if (!d || !f || d.bay !== f.dataset.bay || d.code !== f.dataset.code) return;
+    f.dataset.etag = d.etag;
+    f._baseBody = d.baseBody;
+    f._baseKind = d.baseKind;
+    f.body.value = d.body;
+    f.querySelectorAll('input[name="kind"]').forEach((r) => { r.checked = r.value === d.kind; });
+    if (d.conflict) {
+      f.querySelector(".bb-form-foot").before(d.conflict);
+      f.querySelector('.bb-form-foot [type="submit"]').hidden = true;
+    }
+  }
+
+  async function copyConflictText(panel, text) {
+    try {
+      await navigator.clipboard.writeText(text);
+      toast("Copied.", "success");
+    } catch (_) {
+      let box = panel.querySelector(".bb-copy-fallback");
+      if (!box) {
+        box = document.createElement("textarea");
+        box.className = "bb-copy-fallback";
+        box.readOnly = true;
+        box.rows = 4;
+        box.setAttribute("aria-label", "Text to copy");
+        panel.appendChild(box);
+      }
+      box.value = text;
+      box.focus();
+      box.select();
+      toast("The text is selected so you can copy it.", "info");
+    }
+  }
+
+  async function showEditConflict(f) {
+    let saved = null;
+    try { saved = (await api(editBase(f))).ticket; } catch (_) { /* keep the draft */ }
+    const current = $("#editForm");
+    if (current && current !== f && current.dataset.bay === f.dataset.bay && current.dataset.code === f.dataset.code) f = current;
+
+    const panel = document.createElement("section");
+    panel.className = "bb-conflict";
+    panel.setAttribute("role", "alert");
+    const copyMine = '<button type="button" class="rw-btn is-quiet" data-conflict="copy-mine">' + icon("rw-ic-copy-path") + 'Copy mine</button>';
+    if (saved) {
+      panel.dataset.etag = saved.etag || "";
+      panel.innerHTML =
+        '<h3>This ticket changed in another window. Your edit was not saved.</h3>' +
+        '<p class="bb-conflict-label">Saved version · ' + esc(KIND_WORD[saved.kind] || saved.kind) + (saved.sealed ? " · Sealed" : "") + '</p>' +
+        '<div class="bb-conflict-text">' + esc(saved.body || "") + '</div>' +
+        (saved.sealed ? '<p class="bb-hint">The saved ticket is sealed. Copy your text, or use the saved version.</p>' : "") +
+        '<div class="bb-form-btns">' +
+        (saved.sealed ? "" : '<button type="button" class="rw-cta-btn" data-conflict="mine">Keep mine</button>') +
+        '<button type="button" class="rw-btn is-quiet" data-conflict="saved">Use the saved one</button>' +
+        copyMine +
+        '<button type="button" class="rw-btn is-quiet" data-conflict="copy-saved">' + icon("rw-ic-copy-path") + 'Copy saved</button>' +
+        '</div>';
+    } else {
+      panel.innerHTML =
+        '<h3>This ticket changed in another window. Your edit was not saved.</h3>' +
+        '<p class="bb-hint">The saved version could not be loaded. Your text is still in the edit box.</p>' +
+        '<div class="bb-form-btns"><button type="button" class="rw-btn is-quiet" data-conflict="retry">Load saved version</button>' +
+        copyMine + '</div>';
+    }
+    panel.addEventListener("click", async (ev) => {
+      const btn = ev.target.closest("[data-conflict]");
+      if (!btn) return;
+      const live = panel.closest("form");
+      if (!live) return;
+      const what = btn.dataset.conflict;
+      if (what === "copy-mine") return copyConflictText(panel, live.body.value);
+      if (what === "copy-saved") return copyConflictText(panel, saved.body || "");
+      if (live._saving) return;
+      if (what === "retry") return showEditConflict(live);
+      if (what === "mine") return saveEdit(live, panel.dataset.etag || "", true);
+      if (what === "saved") {
+        state.editing = false;
+        await render(true);
+      }
+    });
+    const old = f.querySelector(".bb-conflict");
+    if (old) old.remove();
+    const foot = f.querySelector(".bb-form-foot");
+    foot.before(panel);
+    foot.querySelector('[type="submit"]').hidden = true;
+    reportDriveDirty();
+  }
+
+  async function saveEdit(f, expect, resolving = false) {
+    if (f._saving) return;
+    if (!resolving && f.querySelector(".bb-conflict")) return;
+    f._saving = true;
+    const body = f.body.value, kind = f.kind.value;
+    const bay = f.dataset.bay, code = f.dataset.code;
+    try {
+      const result = await api(editBase(f) + "/edit", { body, kind, expect });
+      const live = $("#editForm");
+      const same = live && live.dataset.bay === bay && live.dataset.code === code;
+      if (same && (live.body.value !== body || live.kind.value !== kind)) {
+        const saved = result.ticket;
+        live.dataset.etag = saved.etag;
+        live._baseBody = saved.body || "";
+        live._baseKind = saved.kind;
+        const panel = live.querySelector(".bb-conflict");
+        if (panel) panel.remove();
+        live.querySelector('.bb-form-foot [type="submit"]').hidden = false;
+        reportDriveDirty();
+        return;
+      }
+      if (same) state.editing = false;
+      toast("Updated " + bay + "·" + code, "success");
+      await render(true);
+    } catch (e) {
+      if (e && e.status === 409) {
+        await showEditConflict(f);
+        toast("This ticket changed in another window. Your text is still here.", "warn");
+      } else {
+        fail(e);
+      }
+    } finally {
+      f._saving = false;
+    }
   }
 
   /* ---------- Find View ---------- */
@@ -1198,16 +1346,7 @@
       } catch (e) { fail(e); }
     } else if (f.id === "editForm" && state.ticket) {
       ev.preventDefault();
-      try {
-        await api(`/api/tickets/${encodeURIComponent(state.ticket.bay)}/${encodeURIComponent(state.ticket.code)}/edit`, {
-          body: f.body.value,
-          kind: f.kind.value,
-          expect: state.ticket.etag,
-        });
-        state.editing = false;
-        toast(`Updated ${state.ticket.ref}`, "success");
-        await render(true);
-      } catch (e) { fail(e); }
+      await saveEdit(f, f.dataset.etag || "");
     } else if (f.id === "findForm") {
       ev.preventDefault();
       const q = f.q.value.trim();
