@@ -1,0 +1,20 @@
+ticket: bb.rqp.ticket.v1
+bay: 'DEMO'
+code: 'A'
+kind: BUG
+lane: test
+priority: High
+body: |-
+  Export button clips on narrow windows
+
+  When resizing below 900px the export button overlaps the margin.
+turn: qa
+added_by: demo-setup
+source: demo
+created: '2026-12-28T22:11:53-05:00'
+updated: '2026-12-28T22:11:53-05:00'
+thread:
+- code: 'b'
+  by: dev-bot
+  text: Clamped the toolbar gap and tested down to 760px.
+  at: '2026-12-28T22:11:53-05:00'

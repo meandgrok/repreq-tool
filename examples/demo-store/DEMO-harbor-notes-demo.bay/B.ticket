@@ -1,0 +1,15 @@
+ticket: bb.rqp.ticket.v1
+bay: 'DEMO'
+code: 'B'
+kind: CHG
+lane: run
+priority: Normal
+body: |-
+  Remember last opened notebook on launch
+
+  Reopen the last notebook automatically when starting Harbor Notes.
+added_by: demo-setup
+source: demo
+created: '2026-12-28T22:11:53-05:00'
+updated: '2026-12-28T22:11:54-05:00'
+thread: []

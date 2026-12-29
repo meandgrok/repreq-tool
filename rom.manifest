@@ -1,7 +1,11 @@
 {
-  "title": "REPREQ",
+  "title": "bugBAY",
   "sku": "bb.rqp",
   "id": "bb.rqp",
+  "version": "0.1.0",
+  "rom_format": 1,
+  "repo": "meandgrok/repreq-tool",
+  "category": "Planning & Vaults",
   "profile": "desk",
   "width": 1180,
   "height": 760,
@@ -11,8 +15,26 @@
     "python",
     "prod\\rqp_sys\\server.py"
   ],
-  "description": "The bug bay. One bay per product; tickets move through lanes, and Owner seals what is agreed.",
+  "description": "One bay per product, where tickets move through lanes.",
   "producer_id": "bb",
   "producer": "Big Box",
-  "producer_chip": "bb"
+  "producer_chip": "bb",
+  "drive": {
+    "standard": "1",
+    "manual": "DRIVE.md",
+    "mode": "operator"
+  },
+  "cli": {
+    "name": "rqp",
+    "script": "rqp.py",
+    "description": "bugBAY bays, tickets, replies, lanes and turns",
+    "usage": "rqp desk · rqp inbox · rqp find <text> · rqp ticket show <ref>",
+    "reads": [
+      "desk",
+      "inbox",
+      "bays",
+      "ticket",
+      "find"
+    ]
+  }
 }

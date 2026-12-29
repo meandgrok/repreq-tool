@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""REPREQ (bb.rqp): the Big Box bug bay.
+"""bugBAY (bb.rqp): the Big Box bug bay.
 
 One bay per product. Tickets (IDA / BUG / CHG) move through lanes:
   discussion -> talk (agents reply, nobody builds)
@@ -17,18 +17,21 @@ and the gate; the desk page stays on this PC. iOS may fetch the home-screen icon
 
 from __future__ import annotations
 
+import ipaddress
 import json
 import mimetypes
 import os
 import re
+import socket
 import sys
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Any
-from urllib.parse import parse_qs, unquote, urlparse
+from urllib.parse import parse_qs, unquote, urlparse, urlsplit
 
 HERE = Path(__file__).resolve().parent          # rqp_sys
 PROD = HERE.parent                              # prod
+ROM_ROOT = PROD.parent                          # repo root
 sys.path.insert(0, str(HERE))
 
 import lan_gate  # noqa: E402
@@ -39,7 +42,7 @@ HOST = os.environ.get("REPREQ_HOST", "127.0.0.1").strip() or "127.0.0.1"
 PORT = int(os.environ.get("REPREQ_PORT", "43193"))
 LAN_FILE = Path(os.environ.get("REPREQ_LAN_FILE", "").strip() or (PROD / "lan.local"))  # tests point this at scratch
 COOKIE = "rqp_lan"
-TITLE = "REPREQ"
+TITLE = "bugBAY"
 STATIC = {".html", ".css", ".js", ".svg", ".png", ".ico", ".woff2", ".woff", ".ttf", ".json"}
 POCKET_DIR = HERE / "pocket"
 POCKET_FILES = {  # RQP_POCKET 20261130: the only files /pocket serves
@@ -91,7 +94,7 @@ def bind_refusal(host: str, secret: str) -> str:
     """Why this server must not bind `host`, or "" when it may. Anything but loopback needs the passphrase."""
     if is_loopback_host(host) or secret:
         return ""
-    return f"REPREQ: refusing to bind {host} without a LAN passphrase in {LAN_FILE.name}"
+    return f"bugBAY: refusing to bind {host} without a LAN passphrase in {LAN_FILE.name}"
 
 
 def pocket_name(path: str) -> str:
@@ -114,6 +117,29 @@ def lan_may_open(path: str) -> bool:
     """What a LAN viewer (past the gate) may open: the pocket page and the API. The desk page stays on this PC."""
     p = str(path or "").split("?", 1)[0]
     return p == "/pocket" or p.startswith("/pocket/") or p.startswith("/api/")
+
+
+def _ip(value: str):
+    try:
+        ip = ipaddress.ip_address(value.split("%", 1)[0].strip("[]"))
+    except ValueError:
+        return None
+    if isinstance(ip, ipaddress.IPv6Address) and ip.ipv4_mapped:
+        return ip.ipv4_mapped
+    return ip
+
+
+def _authority(value: str) -> tuple[str, int] | None:
+    """Parse a plain host[:port]; refuse user info, paths and other malformed values."""
+    if not value or any(c.isspace() or c in "/\\?#@," for c in value):
+        return None
+    try:
+        u = urlsplit("//" + value)
+        name = (u.hostname or "").lower()
+        port = u.port if u.port is not None else 80
+    except ValueError:
+        return None
+    return (name, port) if name else None
 
 
 class Handler(SimpleHTTPRequestHandler):
@@ -178,6 +204,75 @@ class Handler(SimpleHTTPRequestHandler):
                      source=one_line(body.get("source")), focus=not body.get("no_focus"),
                      qa_confirmed=bool(body.get("qa_confirmed")) and local)
 
+    def parse_request(self) -> bool:
+        """One guard for every method, before the LAN gate or any route runs."""
+        if not super().parse_request():
+            return False
+        return self._request_guard()
+
+    def _refuse(self, code: int, error: str) -> bool:
+        self.close_connection = True
+        # Drain a small unread body so the client receives the refusal instead of a reset.
+        try:
+            n = int(self.headers.get("Content-Length") or 0)
+            if 0 < n <= 256 * 1024:
+                self.connection.settimeout(1)
+                self.rfile.read(n)
+        except (ValueError, OSError):
+            pass
+        self._json(code, {"ok": False, "error": error})
+        return False
+
+    def _allowed_host(self, name: str) -> bool:
+        ip = _ip(name)
+        if name == "localhost" or (ip is not None and ip.is_loopback):
+            return True
+        if is_loopback_host(HOST) or not SECRET:
+            return False  # LAN names and addresses only on the passphrase-protected LAN server
+        if name == HOST.lower().strip("[]"):
+            return True
+        if ip is not None:
+            try:
+                local = _ip(str(self.connection.getsockname()[0]))
+            except OSError:
+                local = None
+            return local is not None and ip == local
+        machine = socket.gethostname().lower()
+        return name in (machine, machine.split(".", 1)[0], machine.split(".", 1)[0] + ".local")
+
+    def _request_guard(self) -> bool:
+        hosts = self.headers.get_all("Host") or []
+        host = _authority(hosts[0]) if len(hosts) == 1 else None
+        if host is None or host[1] != self.server.server_address[1] or not self._allowed_host(host[0]):
+            return self._refuse(403, "refused: this Host is not allowed")
+        path = urlparse(self.path).path
+        logout = path == lan_gate.LOGOUT and not lan_gate.is_local(self)
+        if self.command in ("GET", "HEAD") and not logout:
+            return True
+
+        origins = self.headers.get_all("Origin") or []
+        if origins:
+            origin = origins[0]
+            same = origin.lower().startswith("http://") and _authority(origin[7:]) == host
+            if len(origins) != 1 or not same:
+                return self._refuse(403, "refused: this Origin is not allowed")
+        # No Origin is normal for rqp.py and other local command-line clients.
+        # Browsers that omit Origin still identify cross-site requests here.
+        fetch_site = (self.headers.get("Sec-Fetch-Site") or "").lower()
+        if not origins and fetch_site in ("cross-site", "same-site"):
+            return self._refuse(403, "refused: this request came from another origin")
+
+        if self.command in ("GET", "HEAD"):
+            return True  # LAN logout only clears the cookie
+        types = self.headers.get_all("Content-Type") or []
+        ctype = types[0].split(";", 1)[0].strip().lower() if len(types) == 1 else ""
+        if ctype == "application/json":
+            return True
+        # The passphrase page is a plain HTML form. Only this login endpoint accepts its form encoding.
+        if self.command == "POST" and path == lan_gate.LOGIN and ctype == "application/x-www-form-urlencoded":
+            return True
+        return self._refuse(415, "refused: send application/json")
+
     # ---- GET / POST ----
     def do_GET(self) -> None:  # noqa: N802
         viewer = self._gate()
@@ -234,9 +329,14 @@ class Handler(SimpleHTTPRequestHandler):
 
     def _static(self, path: str) -> None:
         rel = unquote(path).lstrip("/") or "index.html"
-        target = (HERE / rel).resolve()
-        ok = target.is_file() and HERE in target.parents and target.suffix.lower() in STATIC \
-            and target.relative_to(HERE).parts[0] not in ("vendor", "pocket")
+        if rel.startswith("assets/"):
+            assets_root = (ROM_ROOT / "assets").resolve()
+            target = (ROM_ROOT / rel).resolve()
+            ok = target.is_file() and assets_root in target.parents and target.suffix.lower() in STATIC
+        else:
+            target = (HERE / rel).resolve()
+            ok = target.is_file() and HERE in target.parents and target.suffix.lower() in STATIC \
+                and target.relative_to(HERE).parts[0] not in ("vendor", "pocket")
         if not ok:
             body = b"not found"
             self.send_response(404)
@@ -308,6 +408,10 @@ def route(store: Store, method: str, path: str, q: dict[str, str], body: dict[st
             return 200, {"ok": True, "bay": Store.public_bay(row, full=True)}
         m = BAY_TICKETS_RE.match(path)
         if m:
+            # Attribute a ticket filed as the owner on this PC to the owner. This changes attribution only.
+            who = viewer == "host" and one_line(body.get("by")).lower() == "owner"
+            if who and not actor.owner:
+                actor = Actor(name="owner", owner=True, source=actor.source, focus=actor.focus)
             proof = body.get("proof") if isinstance(body.get("proof"), list) else (
                 [body["proof"]] if body.get("proof") else [])
             t = store.file_ticket(actor, m.group(1), body.get("body", ""), body.get("kind", "IDA"),
@@ -345,7 +449,7 @@ def main() -> int:
     try:
         root = data_root()
     except FileNotFoundError as e:
-        print(f"REPREQ: {e}", file=sys.stderr)
+        print(f"bugBAY: {e}", file=sys.stderr)
         return 2
     SECRET = read_passphrase(LAN_FILE)
     why = bind_refusal(HOST, SECRET)
@@ -355,7 +459,7 @@ def main() -> int:
     STORE = Store(root)
     STORE.ensure()
     httpd = ThreadingHTTPServer((HOST, PORT), Handler)
-    print(f"REPREQ · {SKU} · http://{HOST}:{PORT}/")
+    print(f"bugBAY · {SKU} · http://{HOST}:{PORT}/")
     print(f"  store: {root}")
     print(f"  lan: {'gated (phone: /pocket/)' if not is_loopback_host(HOST) else 'off (this PC only)'}")
     try:

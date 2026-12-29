@@ -1,0 +1,16 @@
+ticket: bb.rqp.ticket.v1
+bay: 'DEMO'
+code: 'C'
+kind: IDA
+lane: discussion
+priority: Low
+body: |-
+  Add quiet amber reading lamp tint
+
+  An optional warm evening tint for late-night notes.
+turn: owner
+added_by: demo-setup
+source: demo
+created: '2026-12-28T22:11:54-05:00'
+updated: '2026-12-28T22:11:54-05:00'
+thread: []

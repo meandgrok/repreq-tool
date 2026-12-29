@@ -1038,6 +1038,9 @@ def data_root(sku: str = SKU, start: Path | None = None) -> Path:
     env_root = os.environ.get("MYPI_ROOT", "").strip()
     if env_root:
         return Path(os.path.expandvars(os.path.expanduser(env_root))).resolve() / "data" / sku
+    env_rw = os.environ.get("ROSEWOOD_APP_DATA_DIR", "").strip()
+    if env_rw:
+        return Path(os.path.expandvars(os.path.expanduser(env_rw))).resolve() / "bugBAY"
     cfg = find_mypi_yaml((start or Path(__file__)).resolve().parent)
     if cfg is None:
         raise FileNotFoundError("mypi.yaml not found above the rom; set REPREQ_STORE or MYPI_ROOT")
