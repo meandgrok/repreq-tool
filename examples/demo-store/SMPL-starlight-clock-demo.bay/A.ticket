@@ -1,0 +1,19 @@
+ticket: bb.rqp.ticket.v1
+bay: 'SMPL'
+code: 'A'
+kind: BUG
+lane: closed
+priority: Normal
+body: |-
+  Chime plays twice at midnight
+
+  The hourly chime fires at 23:59:59 and again at 00:00:00.
+seal:
+  by: demo-setup (owner asked)
+  at: '2026-12-28T22:11:54-05:00'
+  note: AGREED
+added_by: demo-setup
+source: demo
+created: '2026-12-28T22:11:54-05:00'
+updated: '2026-12-28T22:11:54-05:00'
+thread: []

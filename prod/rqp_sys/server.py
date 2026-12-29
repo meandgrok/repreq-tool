@@ -29,6 +29,7 @@ from urllib.parse import parse_qs, unquote, urlparse
 
 HERE = Path(__file__).resolve().parent          # rqp_sys
 PROD = HERE.parent                              # prod
+ROM_ROOT = PROD.parent                          # repo root
 sys.path.insert(0, str(HERE))
 
 import lan_gate  # noqa: E402
@@ -39,7 +40,7 @@ HOST = os.environ.get("REPREQ_HOST", "127.0.0.1").strip() or "127.0.0.1"
 PORT = int(os.environ.get("REPREQ_PORT", "43193"))
 LAN_FILE = Path(os.environ.get("REPREQ_LAN_FILE", "").strip() or (PROD / "lan.local"))  # tests point this at scratch
 COOKIE = "rqp_lan"
-TITLE = "REPREQ"
+TITLE = "bugBAY"
 STATIC = {".html", ".css", ".js", ".svg", ".png", ".ico", ".woff2", ".woff", ".ttf", ".json"}
 POCKET_DIR = HERE / "pocket"
 POCKET_FILES = {  # RQP_POCKET 20261130: the only files /pocket serves
@@ -234,9 +235,14 @@ class Handler(SimpleHTTPRequestHandler):
 
     def _static(self, path: str) -> None:
         rel = unquote(path).lstrip("/") or "index.html"
-        target = (HERE / rel).resolve()
-        ok = target.is_file() and HERE in target.parents and target.suffix.lower() in STATIC \
-            and target.relative_to(HERE).parts[0] not in ("vendor", "pocket")
+        if rel.startswith("assets/"):
+            assets_root = (ROM_ROOT / "assets").resolve()
+            target = (ROM_ROOT / rel).resolve()
+            ok = target.is_file() and assets_root in target.parents and target.suffix.lower() in STATIC
+        else:
+            target = (HERE / rel).resolve()
+            ok = target.is_file() and HERE in target.parents and target.suffix.lower() in STATIC \
+                and target.relative_to(HERE).parts[0] not in ("vendor", "pocket")
         if not ok:
             body = b"not found"
             self.send_response(404)

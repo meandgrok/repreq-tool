@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""REPREQ verbs: talk to the running rom (http://127.0.0.1:43193), or a scratch store.
+"""bugBAY verbs: talk to the running rom (http://127.0.0.1:43193), or a scratch store.
 
 Read:
     python rqp.py inbox [--lane run|test|discussion|paused|closed] [--bay CHI]
@@ -31,7 +31,7 @@ Every write takes --by NAME (who you are) and --source WHERE (chat, cli, auditor
 New tickets always land in discussion. Refs read loosely: CHI·A, CHI-A, "chi a".
 
 Long text: --body-file / --text-file read a plain UTF-8 text file as written (first line is the
-headline), so PowerShell quoting never touches it. '-' reads stdin. See AGENTS.md "Long text from a file".
+headline), so PowerShell quoting never touches it. '-' reads stdin. See DRIVE.md for the full Drive it with Grok manual.
 
 --store PATH or REPREQ_STORE works on that folder in-process (does not talk to the rom).
 Host/port: --host, --port, REPREQ_HOST, REPREQ_PORT.

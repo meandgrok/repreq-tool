@@ -1,0 +1,13 @@
+bay: bb.rqp.bay.v1
+code: 'SMPL'
+name: Starlight Clock (Demo)
+product_sku: ''
+port: ''
+producer: Demo Studio
+hands: ''
+status: active
+last_code: 'A'
+tickets:
+- 'A'
+created: '2026-12-28T22:11:53-05:00'
+updated: '2026-12-28T22:11:54-05:00'

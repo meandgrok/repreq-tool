@@ -516,7 +516,7 @@ class Http(Scratch):
         self.assertEqual((code, obj["sku"]), (200, "bb.rqp"))
         code, raw = self.req("GET", "/")
         self.assertEqual(code, 200)
-        self.assertIn(b"REPREQ", raw)
+        self.assertIn(b"bugBAY", raw)
         for bad in ("/rqpstore.py", "/vendor/yaml/__init__.py", "/../server.py", "/%2e%2e/rqp.py"):
             self.assertEqual(self.req("GET", bad)[0], 404, bad)
 
